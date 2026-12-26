@@ -1,0 +1,14 @@
+[package]
+name = "app_decred"
+version = "0.2.0"
+edition = "2021"
+
+[dependencies]
+dcr-rs = { path = "../../../../../dcr-rs", default-features = false, features = ["airgap", "digest-010"] }
+hex = { workspace = true }
+minicbor = { workspace = true }
+thiserror = { workspace = true }
+ur-registry = { workspace = true }
+
+[dev-dependencies]
+dcr-rs = { path = "../../../../../dcr-rs", default-features = false, features = ["std", "mnemonic", "airgap", "digest-010"] }

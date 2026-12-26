@@ -86,15 +86,17 @@ void GuiTransactionSignatureHandleURGenerateFail(void *param)
 static void GuiTransactionSignatureNVSBarInit()
 {
     SetNavBarLeftBtn(g_pageWidget->navBarWidget, NVS_BAR_RETURN, GoToHomeViewHandler, NULL);
-#ifdef WEB3_VERSION
+#ifndef BTC_ONLY
     if (IsMessageType(g_viewType)) {
         SetCoinWallet(g_pageWidget->navBarWidget, g_chainType, _("transaction_parse_broadcast_message"));
+#ifdef WEB3_VERSION
     } else if (isTonSignProof(g_viewType)) {
         SetCoinWallet(g_pageWidget->navBarWidget, g_chainType, _("ton_sign_proof_title"));
+#endif
     } else {
 #endif
         SetCoinWallet(g_pageWidget->navBarWidget, g_chainType, NULL);
-#ifdef WEB3_VERSION
+#ifndef BTC_ONLY
     }
 #endif
 }

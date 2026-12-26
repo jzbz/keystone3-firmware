@@ -76,6 +76,10 @@ static const lv_img_dsc_t *g_zodlCoinArray[1] = {
     &coinZec,
 };
 
+static const lv_img_dsc_t *g_decredCoinArray[1] = {
+    &coinDcr,
+};
+
 WalletListItem_t g_walletListArray[] = {
     {WALLET_LIST_BLUE, &walletBluewallet, "BlueWallet", g_blueWalletCoinArray, 1, true},
     {WALLET_LIST_SPARROW, &walletSparrow, "Sparrow", g_blueWalletCoinArray, 1, true},
@@ -86,6 +90,8 @@ WalletListItem_t g_walletListArray[] = {
     {WALLET_LIST_ZODL, &walletZodl, "Zodl", g_zodlCoinArray, 1, true},
     {WALLET_LIST_BULL, &walletBull, "BULL", g_blueWalletCoinArray, 1, true},
     {WALLET_LIST_VIZOR, &walletVizor, "Vizor", g_zodlCoinArray, 1, true},
+    {WALLET_LIST_DECRED, &walletDecred, "Decred Koban", g_decredCoinArray, 1, true},
+    {WALLET_LIST_DECRED_DPUB, &walletDecred, "Decred (dpub)", g_decredCoinArray, 1, true},
 };
 
 typedef struct {
@@ -323,6 +329,18 @@ static void AddCakeCoins(void)
     lv_obj_align(img, LV_ALIGN_TOP_LEFT, 0, 0);
 }
 
+static void AddDecredCoins(void)
+{
+    if (lv_obj_get_child_cnt(g_coinCont) > 0) {
+        lv_obj_clean(g_coinCont);
+    }
+
+    lv_obj_t *img = GuiCreateImg(g_coinCont, g_decredCoinArray[0]);
+    lv_img_set_zoom(img, 110);
+    lv_img_set_pivot(img, 0, 0);
+    lv_obj_align(img, LV_ALIGN_TOP_LEFT, 0, 0);
+}
+
 void GuiConnectWalletInit(void)
 {
     GuiInitWalletListArray();
@@ -413,6 +431,14 @@ void GuiConnectWalletSetQrdata(WALLET_LIST_INDEX_ENUM index)
     case WALLET_LIST_BULL:
         func = GuiGetStandardBtcData;
         AddBlueWalletCoins();
+        break;
+    case WALLET_LIST_DECRED:
+        func = GuiGetDcrAccountsData;
+        AddDecredCoins();
+        break;
+    case WALLET_LIST_DECRED_DPUB:
+        func = GuiGetDcrDpubData;
+        AddDecredCoins();
         break;
     default:
         return;

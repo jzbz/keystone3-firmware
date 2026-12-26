@@ -54,6 +54,7 @@ typedef enum {
     ZCASH_UFVK_ENCRYPTED,
     EDWARDS_25519,
     MONERO_PVK,
+    DECRED_SECP256K1,
 } PublicInfoType_t;
 
 typedef struct {
@@ -588,6 +589,19 @@ static const ChainItem_t g_chainTable[] = {
     {XPUB_TYPE_MONERO_PVK_0,          MONERO_PVK,     "monero_pvk_0",            ""                 },
 #endif
 
+#ifndef BTC_ONLY
+    {XPUB_TYPE_DCR_0,                 DECRED_SECP256K1, "dcr_0",                 "M/44'/42'/0'"     },
+    {XPUB_TYPE_DCR_1,                 DECRED_SECP256K1, "dcr_1",                 "M/44'/42'/1'"     },
+    {XPUB_TYPE_DCR_2,                 DECRED_SECP256K1, "dcr_2",                 "M/44'/42'/2'"     },
+    {XPUB_TYPE_DCR_3,                 DECRED_SECP256K1, "dcr_3",                 "M/44'/42'/3'"     },
+    {XPUB_TYPE_DCR_4,                 DECRED_SECP256K1, "dcr_4",                 "M/44'/42'/4'"     },
+    {XPUB_TYPE_DCR_TEST_0,            DECRED_SECP256K1, "dcr_test_0",            "M/44'/1'/0'"      },
+    {XPUB_TYPE_DCR_TEST_1,            DECRED_SECP256K1, "dcr_test_1",            "M/44'/1'/1'"      },
+    {XPUB_TYPE_DCR_TEST_2,            DECRED_SECP256K1, "dcr_test_2",            "M/44'/1'/2'"      },
+    {XPUB_TYPE_DCR_TEST_3,            DECRED_SECP256K1, "dcr_test_3",            "M/44'/1'/3'"      },
+    {XPUB_TYPE_DCR_TEST_4,            DECRED_SECP256K1, "dcr_test_4",            "M/44'/1'/4'"      },
+#endif
+
 #ifdef BTC_ONLY
     {XPUB_TYPE_BTC_TEST,                SECP256K1,      "btc_nested_segwit_test",   "M/49'/1'/0'"   },
     {XPUB_TYPE_BTC_LEGACY_TEST,         SECP256K1,      "btc_legacy_test",          "M/44'/1'/0'"   },
@@ -643,6 +657,22 @@ ChainType CheckSolPathSupport(char *path)
 }
 #endif
 
+#ifndef BTC_ONLY
+ChainType GetDcrXpubType(uint8_t networkId, uint32_t accountIndex)
+{
+    if (accountIndex >= DCR_MAX_ACCOUNTS) {
+        return XPUB_TYPE_NUM;
+    }
+    if (networkId == 0) {
+        return (ChainType)(XPUB_TYPE_DCR_0 + accountIndex);
+    }
+    if (networkId == 1) {
+        return (ChainType)(XPUB_TYPE_DCR_TEST_0 + accountIndex);
+    }
+    return XPUB_TYPE_NUM;
+}
+#endif
+
 static SimpleResponse_c_char *ProcessKeyType(uint8_t *seed, int len, int cryptoKey, const char *path, void *icarusMasterKey, void *ledgerBitbox02MasterKey)
 {
     switch (cryptoKey) {
@@ -661,6 +691,10 @@ static SimpleResponse_c_char *ProcessKeyType(uint8_t *seed, int len, int cryptoK
         return get_extended_monero_pubkeys_by_seed(seed, len, (char *)path);
     case MONERO_PVK:
         return get_monero_pvk_by_seed(seed, len);
+#endif
+#ifndef BTC_ONLY
+    case DECRED_SECP256K1:
+        return dcr_get_extended_pubkey_by_seed(seed, len, (char *)path);
 #endif
     default:
         return NULL;
@@ -719,6 +753,8 @@ void AccountPublicHomeCoinGet(WalletState_t *walletList, uint8_t count)
             } else if (!strcmp(walletList[i].name, "XMR")) {
                 cJSON_AddItemToObject(jsonItem, "manage",
                                       cJSON_CreateBool(IsMoneroSupportedForCurrentMnemonic()));
+            } else if (!strcmp(walletList[i].name, "DCR")) {
+                cJSON_AddItemToObject(jsonItem, "manage", cJSON_CreateBool(true));
 #endif
             } else {
                 cJSON_AddItemToObject(jsonItem, "manage", cJSON_CreateBool(false));

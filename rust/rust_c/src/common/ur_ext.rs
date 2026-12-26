@@ -65,6 +65,8 @@ use ur_registry::ton::ton_sign_request::{DataType, TonSignRequest};
 use ur_registry::tron::tron_sign_request::TronSignRequest;
 #[cfg(feature = "zcash")]
 use ur_registry::zcash::zcash_pczt::ZcashPczt;
+#[cfg(feature = "decred")]
+use app_decred::ur::{DcrSignMessage, DcrSignRequest};
 #[cfg(feature = "zcash_cypherpunk")]
 use ur_registry::zcash::zcash_sign_batch::ZcashSignBatch;
 
@@ -437,6 +439,20 @@ impl InferViewType for XmrOutput {
 impl InferViewType for XmrTxUnsigned {
     fn infer(&self) -> Result<ViewType, URError> {
         Ok(ViewType::XmrTxUnsigned)
+    }
+}
+
+#[cfg(feature = "decred")]
+impl InferViewType for DcrSignRequest {
+    fn infer(&self) -> Result<ViewType, URError> {
+        Ok(ViewType::DcrTx)
+    }
+}
+
+#[cfg(feature = "decred")]
+impl InferViewType for DcrSignMessage {
+    fn infer(&self) -> Result<ViewType, URError> {
+        Ok(ViewType::DcrMessage)
     }
 }
 

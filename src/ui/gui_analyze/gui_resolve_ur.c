@@ -65,6 +65,10 @@ static SetChainData_t g_chainViewArray[] = {
     {REMAPVIEW_IOTA_SIGN_MESSAGE_HASH, (SetChainDataFunc)GuiSetIotaUrData},
     {REMAPVIEW_ZCASH, (SetChainDataFunc)GuiSetZcashUrData},
 #endif
+#ifndef BTC_ONLY
+    {REMAPVIEW_DCR, (SetChainDataFunc)GuiSetDcrUrData},
+    {REMAPVIEW_DCR_MESSAGE, (SetChainDataFunc)GuiSetDcrMsgUrData},
+#endif
 };
 
 void HandleDefaultViewType(URParseResult *urResult, URParseMultiResult *urMultiResult, UrViewType_t urViewType, bool is_multi)

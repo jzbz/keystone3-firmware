@@ -276,7 +276,7 @@ dependencies = [
  "ed25519-bip32-core",
  "hex",
  "keystore",
- "minicbor",
+ "minicbor 0.19.1",
  "rust_tools",
  "serde_json",
  "thiserror-core",
@@ -302,6 +302,17 @@ dependencies = [
  "serde_json",
  "tendermint-proto",
  "thiserror-core",
+]
+
+[[package]]
+name = "app_decred"
+version = "0.2.0"
+dependencies = [
+ "dcr-rs",
+ "hex",
+ "minicbor 0.19.1",
+ "thiserror-core",
+ "ur-registry",
 ]
 
 [[package]]
@@ -696,12 +707,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "143f5327f23168716be068f8e1014ba2ea16a6c91e8777bc8927da7b51e1df1f"
 dependencies = [
  "bs58",
- "hmac",
+ "hmac 0.13.0-pre.4",
  "rand_core 0.6.4",
  "ripemd 0.2.0-pre.4",
  "secp256k1",
  "sha2 0.11.0-pre.4",
  "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "bip39"
+version = "2.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90dbd31c98227229239363921e60fcf5e558e43ec69094d46fc4996f08d1d5bc"
+dependencies = [
+ "bitcoin_hashes 0.12.0",
+ "serde",
+ "unicode-normalization",
  "zeroize",
 ]
 
@@ -1748,6 +1771,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcr-rs"
+version = "0.6.3"
+dependencies = [
+ "bip39",
+ "bs58",
+ "hmac 0.12.1",
+ "minicbor 0.24.4",
+ "ripemd 0.1.3",
+ "secp256k1",
+ "sha2 0.10.9",
+ "zeroize",
+]
+
+[[package]]
 name = "der"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2529,6 +2566,15 @@ checksum = "3011d1213f159867b13cfd6ac92d2cd5f1345762c63be3554e84092d85a50bbd"
 
 [[package]]
 name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "hmac"
 version = "0.13.0-pre.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4b1fb14e4df79f9406b434b60acef9f45c26c50062cccf1346c6103b8c47d58"
@@ -2803,7 +2849,7 @@ checksum = "0a08a7e0ccd113dac19485c5c0fe87c70b663f896c48e4493814e446175078d4"
 dependencies = [
  "bitcoin_hashes 0.12.0",
  "crc",
- "minicbor",
+ "minicbor 0.19.1",
  "phf",
  "rand_xoshiro",
 ]
@@ -3005,7 +3051,16 @@ version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7005aaf257a59ff4de471a9d5538ec868a21586534fff7f85dd97d4043a6139"
 dependencies = [
- "minicbor-derive",
+ "minicbor-derive 0.13.0",
+]
+
+[[package]]
+name = "minicbor"
+version = "0.24.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29be4f60e41fde478b36998b88821946aafac540e53591e76db53921a0cc225b"
+dependencies = [
+ "minicbor-derive 0.15.3",
 ]
 
 [[package]]
@@ -3017,6 +3072,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 1.0.109",
+]
+
+[[package]]
+name = "minicbor-derive"
+version = "0.15.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd2209fff77f705b00c737016a48e73733d7fbccb8b007194db148f03561fb70"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.104",
 ]
 
 [[package]]
@@ -4222,6 +4288,7 @@ dependencies = [
  "app_bitcoin",
  "app_cardano",
  "app_cosmos",
+ "app_decred",
  "app_ethereum",
  "app_iota",
  "app_monero",
@@ -4253,7 +4320,7 @@ dependencies = [
  "itertools 0.13.0",
  "keystone-ur",
  "keystore",
- "minicbor",
+ "minicbor 0.19.1",
  "no_std_io2",
  "postcard",
  "rand_core 0.6.4",
@@ -5194,6 +5261,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a5f39404a5da50712a4c1eecf25e90dd62b613502b7e925fd4e4d19b5c96512"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "unicode-segmentation"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5252,7 +5328,7 @@ dependencies = [
  "hex",
  "keystone-ur",
  "libflate",
- "minicbor",
+ "minicbor 0.19.1",
  "no_std_io2",
  "paste",
  "prost",

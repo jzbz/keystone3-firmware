@@ -391,6 +391,22 @@ static void WalletTutorialsInit()
     g_tutorials[WALLET_LIST_VIZOR].items[0].qrTitle = VIZOR_WALLET_TITLE;
     g_tutorials[WALLET_LIST_VIZOR].items[0].qrUrl = VIZOR_WALLET_LINK;
 
+    // WALLET_LIST_DECRED
+    g_tutorials[WALLET_LIST_DECRED].len = 1;
+    g_tutorials[WALLET_LIST_DECRED].desc = _("connect_wallet_desc");
+    g_tutorials[WALLET_LIST_DECRED].items[0].walletName = "Decred Koban";
+    g_tutorials[WALLET_LIST_DECRED].items[0].url = "https://koban.dcr.pw/";
+    g_tutorials[WALLET_LIST_DECRED].items[0].qrTitle = "Decred Koban";
+    g_tutorials[WALLET_LIST_DECRED].items[0].qrUrl = "https://koban.dcr.pw/";
+
+    // WALLET_LIST_DECRED_DPUB
+    g_tutorials[WALLET_LIST_DECRED_DPUB].len = 1;
+    g_tutorials[WALLET_LIST_DECRED_DPUB].desc = _("connect_wallet_desc");
+    g_tutorials[WALLET_LIST_DECRED_DPUB].items[0].walletName = "Decred (dpub)";
+    g_tutorials[WALLET_LIST_DECRED_DPUB].items[0].url = "https://koban.dcr.pw/";
+    g_tutorials[WALLET_LIST_DECRED_DPUB].items[0].qrTitle = "Decred (dpub)";
+    g_tutorials[WALLET_LIST_DECRED_DPUB].items[0].qrUrl = "https://koban.dcr.pw/";
+
 #else
     g_tutorials[WALLET_LIST_BLUE].len = 1;
     g_tutorials[WALLET_LIST_BLUE].desc = _("connect_wallet_desc");

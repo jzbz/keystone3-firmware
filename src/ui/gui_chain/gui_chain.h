@@ -5,6 +5,7 @@
 #include "gui_btc.h"
 #ifndef BTC_ONLY
 #include "gui_zcash.h"
+#include "gui_dcr.h"
 #ifdef CYPHERPUNK_VERSION
 #include "gui_zcash_batch_widgets.h"
 #endif
@@ -53,6 +54,7 @@ typedef enum {
     CHAIN_DASH,
     CHAIN_ARWEAVE,
     CHAIN_STELLAR,
+    CHAIN_DCR,
 
     // cosmos start
     CHAIN_BABYLON,
@@ -97,12 +99,14 @@ typedef enum {
     CHAIN_UNKNOWN,
 #endif
 
-#ifndef BTC_ONLY
+#ifdef WEB3_VERSION
     CHAIN_ZCASH,
 #endif
 
 #ifdef CYPHERPUNK_VERSION
+    CHAIN_ZCASH,
     CHAIN_XMR,
+    CHAIN_DCR,
 #endif
     CHAIN_BUTT,
 } GuiChainCoinType;
@@ -148,6 +152,10 @@ typedef enum {
     REMAPVIEW_ZCASH_BATCH_TX,
     REMAPVIEW_XMR_OUTPUT,
     REMAPVIEW_XMR_UNSIGNED,
+#endif
+#ifndef BTC_ONLY
+    REMAPVIEW_DCR,
+    REMAPVIEW_DCR_MESSAGE,
 #endif
     REMAPVIEW_WEB_AUTH,
     REMAPVIEW_BUTT,

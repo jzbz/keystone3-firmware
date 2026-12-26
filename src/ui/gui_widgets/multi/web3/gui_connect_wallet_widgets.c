@@ -188,6 +188,10 @@ static const lv_img_dsc_t *g_xrpCoinArray[1] = {
     &coinXrp,
 };
 
+static const lv_img_dsc_t *g_decredCoinArray[1] = {
+    &coinDcr,
+};
+
 static CoinState_t g_defaultFewchaState[FEWCHA_COINS_BUTT] = {
     {APT, true},
     {SUI, false},
@@ -231,6 +235,8 @@ WalletListItem_t g_walletListArray[] = {
     {WALLET_LIST_ZAPPER, &walletZapper, "Zapper", g_ethWalletCoinArray, 4, true, WALLET_FILTER_ETH},
     {WALLET_LIST_YEARN_FINANCE, &walletYearn, "Yearn", g_ethWalletCoinArray, 4, true, WALLET_FILTER_ETH},
     {WALLET_LIST_SUSHISWAP, &walletSushi, "SushiSwap", g_ethWalletCoinArray, 4, true, WALLET_FILTER_ETH},
+    {WALLET_LIST_DECRED, &walletDecred, "Decred Koban", g_decredCoinArray, 1, true, WALLET_FILTER_OTHER},
+    {WALLET_LIST_DECRED_DPUB, &walletDecred, "Decred (dpub)", g_decredCoinArray, 1, true, WALLET_FILTER_OTHER},
 };
 
 typedef struct {
@@ -1221,6 +1227,14 @@ void GuiConnectWalletSetQrdata(WALLET_LIST_INDEX_ENUM index)
             func = GuiGetKeystoneConnectWalletDataBip39;
             AddCoinsFromArray(g_keystoneWalletCoinArray, NUMBER_OF_ARRAYS(g_keystoneWalletCoinArray), false, 0);
         }
+        break;
+    case WALLET_LIST_DECRED:
+        func = GuiGetDcrAccountsData;
+        AddCoinsFromArray(g_decredCoinArray, NUMBER_OF_ARRAYS(g_decredCoinArray), false, 0);
+        break;
+    case WALLET_LIST_DECRED_DPUB:
+        func = GuiGetDcrDpubData;
+        AddCoinsFromArray(g_decredCoinArray, NUMBER_OF_ARRAYS(g_decredCoinArray), false, 0);
         break;
     default:
         return;

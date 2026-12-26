@@ -16,6 +16,8 @@ use app_bitcoin::errors::BitcoinError;
 use app_cardano::errors::CardanoError;
 #[cfg(feature = "cosmos")]
 use app_cosmos::errors::CosmosError;
+#[cfg(feature = "decred")]
+use app_decred::errors::DecredError;
 #[cfg(feature = "ethereum")]
 use app_ethereum::errors::EthereumError;
 #[cfg(feature = "iota")]
@@ -253,6 +255,15 @@ pub enum ErrorCodes {
     IotaSignFailure,
     IotaUnexpectedEof,
     IotaInvalidField,
+
+    // Decred
+    DecredInvalidRequest = 1900,
+    DecredUnsupportedVersion,
+    DecredUnsupportedNetwork,
+    DecredScriptMismatch,
+    DecredGenerateAddressError,
+    DecredSigningError,
+    DecredCborError,
 }
 
 impl ErrorCodes {
@@ -598,6 +609,22 @@ impl From<&ZcashError> for ErrorCodes {
 impl From<&MoneroError> for ErrorCodes {
     fn from(value: &MoneroError) -> Self {
         Self::MoneroUnknownError
+    }
+}
+
+#[cfg(feature = "decred")]
+impl From<&DecredError> for ErrorCodes {
+    fn from(value: &DecredError) -> Self {
+        match value {
+            DecredError::InvalidRequest(_) => Self::DecredInvalidRequest,
+            DecredError::UnsupportedVersion => Self::DecredUnsupportedVersion,
+            DecredError::UnsupportedNetwork => Self::DecredUnsupportedNetwork,
+            DecredError::WrongWalletOrAccount => Self::MasterFingerprintMismatch,
+            DecredError::ScriptMismatch => Self::DecredScriptMismatch,
+            DecredError::GenerateAddressError(_) => Self::DecredGenerateAddressError,
+            DecredError::SigningError(_) => Self::DecredSigningError,
+            DecredError::CborError(_) => Self::DecredCborError,
+        }
     }
 }
 

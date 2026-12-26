@@ -13,6 +13,10 @@ GetCustomContainerFunc GetOtherChainCustomFunc(char *funcName)
         return GuiShowXmrTransactionDetails;
     } else if (!strcmp(funcName, "GuiShowXmrTransactionOverview")) {
         return GuiShowXmrTransactionOverview;
+    } else if (!strcmp(funcName, "GuiDcrTxOverview")) {
+        return GuiDcrTxOverview;
+    } else if (!strcmp(funcName, "GuiDcrMsgOverview")) {
+        return GuiDcrMsgOverview;
     }
     return NULL;
 }

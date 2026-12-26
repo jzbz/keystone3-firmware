@@ -87,6 +87,7 @@ const static CoinWalletInfo_t g_coinWalletBtn[] = {
     {CHAIN_DASH, "", &coinDash},
     {CHAIN_ARWEAVE, "", &coinAr},
     {CHAIN_STELLAR, "", &coinXlm},
+    {CHAIN_DCR, "", &coinDcr},
     {CHAIN_BABYLON, "", &coinBabylon},
     {CHAIN_NEUTARO, "", &coinNeutaro},
     {CHAIN_TIA, "", &coinTia},
@@ -130,6 +131,7 @@ const static CoinWalletInfo_t g_coinWalletBtn[] = {
 #ifdef CYPHERPUNK_VERSION
     {CHAIN_ZCASH, "", &coinZec},
     {CHAIN_XMR, "", &coinXmr},
+    {CHAIN_DCR, "", &coinDcr},
 #endif
 };
 
@@ -175,6 +177,8 @@ const static WalletInfo_t g_walletBtn[] = {
     // {WALLET_LIST_CAKE, "Cake Wallet", &walletCake},
     {WALLET_LIST_FEATHER, "Feather Wallet", &walletFeather},
     {WALLET_LIST_IOTA, "IOTA Wallet", &walletIota},
+    {WALLET_LIST_DECRED, "Decred Koban", &walletDecred},
+    {WALLET_LIST_DECRED_DPUB, "Decred (dpub)", &walletDecred},
 #endif
 
 #ifdef CYPHERPUNK_VERSION
@@ -187,6 +191,8 @@ const static WalletInfo_t g_walletBtn[] = {
     {WALLET_LIST_FEATHER, "Feather Wallet", &walletFeather},
     {WALLET_LIST_ZODL, "Zodl", &walletZodl},
     {WALLET_LIST_VIZOR, "Vizor", &walletVizor},
+    {WALLET_LIST_DECRED, "Decred Koban", &walletDecred},
+    {WALLET_LIST_DECRED_DPUB, "Decred (dpub)", &walletDecred},
 #endif
 
 #ifdef BTC_ONLY

@@ -22,6 +22,7 @@
                                        HOME_WALLET_CARD_DASH,    \
                                        HOME_WALLET_CARD_ARWEAVE, \
                                        HOME_WALLET_CARD_XLM,     \
+                                       HOME_WALLET_CARD_DCR,     \
                                        HOME_WALLET_CARD_BABYLON, \
                                        HOME_WALLET_CARD_NEUTARO, \
                                        HOME_WALLET_CARD_TIA,     \
@@ -80,6 +81,7 @@
         {HOME_WALLET_CARD_DASH, false, "DASH", true},     \
         {HOME_WALLET_CARD_ARWEAVE, false, "AR", true},    \
         {HOME_WALLET_CARD_XLM, false, "XLM", true},       \
+        {HOME_WALLET_CARD_DCR, false, "DCR", true},       \
         {HOME_WALLET_CARD_BABYLON, false, "BABY", true},  \
         {HOME_WALLET_CARD_NEUTARO, false, "NTMPI", true}, \
         {HOME_WALLET_CARD_TIA, false, "TIA", true},       \
@@ -240,6 +242,12 @@
             .coin = "XLM",                     \
             .chain = "Stellar",                \
             .icon = &coinXlm,                  \
+        },                                     \
+        {                                      \
+            .index = HOME_WALLET_CARD_DCR,     \
+            .coin = "DCR",                     \
+            .chain = "Decred",                 \
+            .icon = &coinDcr,                  \
         },                                     \
         {                                      \
             .index = HOME_WALLET_CARD_BABYLON, \

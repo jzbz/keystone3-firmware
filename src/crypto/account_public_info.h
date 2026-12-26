@@ -252,6 +252,19 @@ typedef enum {
     XPUB_TYPE_MONERO_PVK_0,
 #endif
 
+#ifndef BTC_ONLY
+    XPUB_TYPE_DCR_0,
+    XPUB_TYPE_DCR_1,
+    XPUB_TYPE_DCR_2,
+    XPUB_TYPE_DCR_3,
+    XPUB_TYPE_DCR_4,
+    XPUB_TYPE_DCR_TEST_0,
+    XPUB_TYPE_DCR_TEST_1,
+    XPUB_TYPE_DCR_TEST_2,
+    XPUB_TYPE_DCR_TEST_3,
+    XPUB_TYPE_DCR_TEST_4,
+#endif
+
 #ifdef BTC_ONLY
     XPUB_TYPE_BTC_TEST,
     XPUB_TYPE_BTC_LEGACY_TEST,
@@ -271,6 +284,10 @@ typedef enum {
 
 bool GetIsTempAccount(void);
 #ifndef BTC_ONLY
+#define XPUB_TYPE_DCR           XPUB_TYPE_DCR_0
+#define XPUB_TYPE_DCR_TEST      XPUB_TYPE_DCR_TEST_0
+#define DCR_MAX_ACCOUNTS        5U
+ChainType GetDcrXpubType(uint8_t networkId, uint32_t accountIndex);
 bool GetCurrentAccountZcashSFP(uint8_t *outSfp);
 int32_t RegenerateAndStoreCurrentZcashSFP(uint8_t accountIndex, uint8_t *seed, int seedLen);
 #endif

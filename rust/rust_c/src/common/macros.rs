@@ -203,6 +203,12 @@ macro_rules! impl_new_error {
                 Self::error(ErrorCodes::from(&value), value.to_string())
             }
         }
+        #[cfg(feature = "decred")]
+        impl From<app_decred::errors::DecredError> for $name {
+            fn from(value: app_decred::errors::DecredError) -> Self {
+                Self::error(ErrorCodes::from(&value), value.to_string())
+            }
+        }
     };
 
     ($name:ident<$t:ident>) => {
@@ -336,6 +342,12 @@ macro_rules! impl_new_error {
                 Self::error(ErrorCodes::from(&value), value.to_string())
             }
         }
+        #[cfg(feature = "decred")]
+        impl<$t: Free> From<app_decred::errors::DecredError> for $name<$t> {
+            fn from(value: app_decred::errors::DecredError) -> Self {
+                Self::error(ErrorCodes::from(&value), value.to_string())
+            }
+        }
     };
 }
 
@@ -461,6 +473,12 @@ macro_rules! impl_simple_new_error {
         #[cfg(feature = "monero")]
         impl<$t> From<app_monero::errors::MoneroError> for $name<$t> {
             fn from(value: app_monero::errors::MoneroError) -> Self {
+                Self::error(ErrorCodes::from(&value), value.to_string())
+            }
+        }
+        #[cfg(feature = "decred")]
+        impl<$t> From<app_decred::errors::DecredError> for $name<$t> {
+            fn from(value: app_decred::errors::DecredError) -> Self {
                 Self::error(ErrorCodes::from(&value), value.to_string())
             }
         }

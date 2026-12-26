@@ -396,9 +396,10 @@ void GuiClearQrcodeSignCnt(void)
 static void GuiTransactionDetailNavBarInit()
 {
     SetNavBarLeftBtn(g_pageWidget->navBarWidget, NVS_BAR_RETURN, TransactionGoToHomeViewHandler, NULL);
-#ifdef WEB3_VERSION
+#ifndef BTC_ONLY
     if (IsMessageType(g_viewType)) {
         SetCoinWallet(g_pageWidget->navBarWidget, g_chainType, _("transaction_parse_confirm_message"));
+#ifdef WEB3_VERSION
     } else if (isTonSignProof(g_viewType)) {
         SetCoinWallet(g_pageWidget->navBarWidget, g_chainType, _("ton_sign_proof_title"));
     } else if (isCatalystVotingRegistration(g_viewType)) {
@@ -411,10 +412,11 @@ static void GuiTransactionDetailNavBarInit()
     }  else if (g_viewType == XmrOutput) {
         SetCoinWallet(g_pageWidget->navBarWidget, g_chainType, _("confirm_txo_signing"));
 #endif
+#endif
     } else {
 #endif
         SetCoinWallet(g_pageWidget->navBarWidget, g_chainType, NULL);
-#ifdef WEB3_VERSION
+#ifndef BTC_ONLY
     }
 #endif
 }

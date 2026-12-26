@@ -7,6 +7,7 @@ members = [
     "apps/bitcoin",
     "apps/cardano",
     "apps/cosmos",
+    "apps/decred",
     "apps/ethereum",
     # "apps/near",  # Temporarily disabled
     "apps/solana",
@@ -40,6 +41,7 @@ app_arweave = { path = "apps/arweave" }
 app_bitcoin = { path = "apps/bitcoin" }
 app_cardano = { path = "apps/cardano" }
 app_cosmos = { path = "apps/cosmos", default-features = false }
+app_decred = { path = "apps/decred" }
 app_ethereum = { path = "apps/ethereum" }
 app_avalanche = { path = "apps/avalanche" }
 app_near = { path = "apps/near" }  # Dependency kept, but member disabled

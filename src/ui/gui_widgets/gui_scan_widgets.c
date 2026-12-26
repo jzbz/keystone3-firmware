@@ -257,6 +257,15 @@ void GuiTransactionCheckFailed(PtrT_TransactionCheckResult result)
     case ZcashBonsaiInsufficientEntropy:
     case ZcashBonsaiPassphraseKeyRequest:
 #endif
+#ifndef BTC_ONLY
+    case DecredInvalidRequest:
+    case DecredUnsupportedVersion:
+    case DecredUnsupportedNetwork:
+    case DecredScriptMismatch:
+    case DecredGenerateAddressError:
+    case DecredSigningError:
+    case DecredCborError:
+#endif
         GuiCreateRustErrorWindow(result->error_code, result->error_message, NULL, GuiScanResumeAfterError);
         break;
     default:

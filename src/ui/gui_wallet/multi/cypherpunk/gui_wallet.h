@@ -10,6 +10,8 @@ UREncodeResult *GuiGetStandardBtcData(void);
 UREncodeResult *GuiGetCompanionAppData(void);
 UREncodeResult *GuiGetBitgetWalletData(void);
 UREncodeResult *GuiGetCakeData(void);
+UREncodeResult *GuiGetDcrAccountsData(void);
+UREncodeResult *GuiGetDcrDpubData(void);
 uint8_t *OpenPrivateQrMode(void);
 void ClosePrivateQrMode(void);
 bool IsPrivateQrMode(void);

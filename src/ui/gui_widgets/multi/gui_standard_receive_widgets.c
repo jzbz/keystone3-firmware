@@ -75,8 +75,12 @@ typedef struct {
     lv_obj_t *inputAccountKeyboard;
     SwitchAddressWidgetsItem_t switchAddressWidgets[5];
     char arAddress[44];
-#ifdef CYPHERPUNK_VERSION
     lv_obj_t *tileAddressSettings;
+    lv_obj_t *dcrNetMainBtn;
+    lv_obj_t *dcrNetTestBtn;
+    PathWidgetsItem_t dcrAccountWidgets[5];
+    lv_obj_t *confirmDcrSettingsBtn;
+#ifdef CYPHERPUNK_VERSION
     lv_obj_t *addressArrow;
     lv_obj_t *noticeLabel;
     lv_obj_t *confirmAddressTypeBtn;
@@ -109,6 +113,10 @@ static void RefreshZcashAddressTypes(void);
 static void RefreshZcashAddressLines(void);
 #endif
 static bool IsZcashReceive(void);
+static bool IsDcrReceive(void);
+static void OpenDcrSettingsHandler(lv_event_t *e);
+static void GuiCreateDcrSettingsWidget(lv_obj_t *parent);
+static void RefreshDcrSettings(void);
 
 static void RefreshQrCode(void);
 static void RefreshSwitchAccount(void);
@@ -191,6 +199,11 @@ static uint32_t g_umeeChainSelectIndex[3] = {0};
 static uint32_t g_qckChainSelectIndex[3] = {0};
 static uint32_t g_tgdChainSelectIndex[3] = {0};
 static uint32_t g_thorChainSelectIndex[3] = {0};
+static uint32_t g_dcrSelectIndex[3] = {0};
+static uint8_t g_dcrNetworkId = 0;
+static uint32_t g_dcrAccountIndex = 0;
+static uint8_t g_dcrSelectNetworkId = 0;
+static uint32_t g_dcrSelectAccountIndex = 0;
 
 static PageWidget_t *g_pageWidget;
 static bool g_inputAccountValid = true;
@@ -446,6 +459,10 @@ void GuiStandardReceiveInit(uint8_t chain, const char *address)
     g_zcashAddressType = ZCASH_ADDRESS_UNIFIED;
     g_zcashLegacyIndex = 0;
 #endif
+    if (IsDcrReceive()) {
+        g_dcrNetworkId = 0;
+        g_dcrAccountIndex = 0;
+    }
     memset(g_standardReceiveWidgets.arAddress, 0, sizeof(g_standardReceiveWidgets.arAddress));
     if (address != NULL) {
         strcpy_s(g_standardReceiveWidgets.arAddress, sizeof(g_standardReceiveWidgets.arAddress), address);
@@ -469,6 +486,10 @@ void GuiStandardReceiveInit(uint8_t chain, const char *address)
         GuiCreateZcashAddressSettingsWidget(g_standardReceiveWidgets.tileAddressSettings);
     }
 #endif
+    if (IsDcrReceive()) {
+        g_standardReceiveWidgets.tileAddressSettings = lv_tileview_add_tile(g_standardReceiveWidgets.tileView, RECEIVE_TILE_ADDRESS_SETTINGS, 0, LV_DIR_HOR);
+        GuiCreateDcrSettingsWidget(g_standardReceiveWidgets.tileAddressSettings);
+    }
     lv_obj_clear_flag(g_standardReceiveWidgets.tileView, LV_OBJ_FLAG_SCROLLABLE);
 
     GuiStandardReceiveRefresh();
@@ -504,9 +525,9 @@ void GuiStandardReceiveRefresh(void)
     case RECEIVE_TILE_SWITCH_ACCOUNT:
         SetNavBarLeftBtn(g_pageWidget->navBarWidget, NVS_BAR_RETURN, ReturnHandler, NULL);
         SetMidBtnLabel(g_pageWidget->navBarWidget, NVS_BAR_MID_LABEL,
-                       IsZcashReceive() ? _("switch_address") : _("switch_account"));
-        if (IsCosmosChain(g_chainCard)) {
-            // only cosmos chain show the jump to account button
+                       (IsZcashReceive() || IsDcrReceive()) ? _("switch_address") : _("switch_account"));
+        if (IsCosmosChain(g_chainCard) || IsDcrReceive()) {
+            // cosmos chains and Decred show the jump to address index button
             SetNavBarRightBtn(g_pageWidget->navBarWidget, NVS_BAR_SKIP, JumpToAccountHandler, NULL);
         } else {
             SetNavBarRightBtn(g_pageWidget->navBarWidget, NVS_RIGHT_BUTTON_BUTT, NULL, NULL);
@@ -527,15 +548,23 @@ void GuiStandardReceiveRefresh(void)
         }
         UpdateConfirmBtn();
         break;
-#ifdef CYPHERPUNK_VERSION
     case RECEIVE_TILE_ADDRESS_SETTINGS:
         SetNavBarLeftBtn(g_pageWidget->navBarWidget, NVS_BAR_RETURN, ReturnHandler, NULL);
-        SetMidBtnLabel(g_pageWidget->navBarWidget, NVS_BAR_MID_LABEL, _("receive_btc_more_address_settings"));
         SetNavBarRightBtn(g_pageWidget->navBarWidget, NVS_RIGHT_BUTTON_BUTT, NULL, NULL);
-        g_zcashSelectType = g_zcashAddressType;
-        RefreshZcashAddressTypes();
-        break;
+#ifdef CYPHERPUNK_VERSION
+        if (IsZcashReceive()) {
+            SetMidBtnLabel(g_pageWidget->navBarWidget, NVS_BAR_MID_LABEL, _("receive_btc_more_address_settings"));
+            g_zcashSelectType = g_zcashAddressType;
+            RefreshZcashAddressTypes();
+        }
 #endif
+        if (IsDcrReceive()) {
+            SetMidBtnLabel(g_pageWidget->navBarWidget, NVS_BAR_MID_LABEL, "Network & Account");
+            g_dcrSelectNetworkId = g_dcrNetworkId;
+            g_dcrSelectAccountIndex = g_dcrAccountIndex;
+            RefreshDcrSettings();
+        }
+        break;
     default:
         break;
     }
@@ -565,6 +594,13 @@ static void GuiCreateMoreWidgets(lv_obj_t *parent)
         return;
     }
 #endif
+
+    if (IsDcrReceive()) {
+        btn = GuiCreateSelectButton(cont, "Network & Account", &imgAddressType,
+                                    OpenDcrSettingsHandler, NULL, true);
+        lv_obj_align(btn, LV_ALIGN_TOP_MID, 0, 120 + 572);
+        return;
+    }
 
     btn = lv_btn_create(cont);
     lv_obj_set_size(btn, 456, 84);
@@ -760,6 +796,128 @@ static void RefreshZcashAddressLines(void)
     lv_obj_set_height(g_standardReceiveWidgets.qrCodeCont, LV_MAX(524, y + 24));
 }
 #endif
+
+static void OpenDcrSettingsHandler(lv_event_t *e)
+{
+    (void)e;
+    GuiStandardReceiveGotoTile(RECEIVE_TILE_ADDRESS_SETTINGS);
+}
+
+static void DcrNetworkBtnHandler(lv_event_t *e)
+{
+    lv_obj_t *target = lv_event_get_target(e);
+    g_dcrSelectNetworkId = (target == g_standardReceiveWidgets.dcrNetTestBtn) ? 1 : 0;
+    RefreshDcrSettings();
+}
+
+static void DcrAccountCheckHandler(lv_event_t *e)
+{
+    lv_obj_t *checkBox = lv_event_get_target(e);
+    for (uint32_t i = 0; i < 5; i++) {
+        if (checkBox == g_standardReceiveWidgets.dcrAccountWidgets[i].checkBox) {
+            g_dcrSelectAccountIndex = i;
+        }
+    }
+    RefreshDcrSettings();
+}
+
+static void ConfirmDcrSettingsHandler(lv_event_t *e)
+{
+    (void)e;
+    if (g_dcrSelectNetworkId != g_dcrNetworkId || g_dcrSelectAccountIndex != g_dcrAccountIndex) {
+        g_dcrNetworkId = g_dcrSelectNetworkId;
+        g_dcrAccountIndex = g_dcrSelectAccountIndex;
+        g_dcrSelectIndex[GetCurrentAccountIndex()] = 0;
+        g_showIndex = 0;
+        GuiStandardReceiveGotoTile(RECEIVE_TILE_QRCODE);
+    }
+}
+
+static void RefreshDcrSettings(void)
+{
+    bool isTestnet = g_dcrSelectNetworkId == 1;
+    lv_obj_set_style_bg_color(g_standardReceiveWidgets.dcrNetMainBtn,
+                              isTestnet ? DARK_BG_COLOR : ORANGE_COLOR, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(g_standardReceiveWidgets.dcrNetTestBtn,
+                              isTestnet ? ORANGE_COLOR : DARK_BG_COLOR, LV_PART_MAIN);
+    for (uint32_t i = 0; i < 5; i++) {
+        PathWidgetsItem_t *item = &g_standardReceiveWidgets.dcrAccountWidgets[i];
+        if (i == g_dcrSelectAccountIndex) {
+            lv_obj_add_state(item->checkBox, LV_STATE_CHECKED);
+            lv_obj_clear_flag(item->checkedImg, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(item->uncheckedImg, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_clear_state(item->checkBox, LV_STATE_CHECKED);
+            lv_obj_add_flag(item->checkedImg, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(item->uncheckedImg, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    bool changed = (g_dcrSelectNetworkId != g_dcrNetworkId) ||
+                   (g_dcrSelectAccountIndex != g_dcrAccountIndex);
+    lv_opa_t opa = changed ? LV_OPA_COVER : LV_OPA_30;
+    lv_obj_set_style_bg_opa(g_standardReceiveWidgets.confirmDcrSettingsBtn, opa, LV_PART_MAIN);
+    lv_obj_set_style_text_opa(lv_obj_get_child(g_standardReceiveWidgets.confirmDcrSettingsBtn, 0), opa, LV_PART_MAIN);
+}
+
+static void GuiCreateDcrSettingsWidget(lv_obj_t *parent)
+{
+    static lv_point_t points[2] = {{0, 0}, {360, 0}};
+
+    lv_obj_t *mainBtn = GuiCreateTextBtn(parent, "Mainnet (Ds)");
+    lv_obj_set_size(mainBtn, 196, 64);
+    lv_obj_align(mainBtn, LV_ALIGN_TOP_LEFT, 36, 0);
+    lv_obj_add_event_cb(mainBtn, DcrNetworkBtnHandler, LV_EVENT_CLICKED, NULL);
+    g_standardReceiveWidgets.dcrNetMainBtn = mainBtn;
+
+    lv_obj_t *testBtn = GuiCreateTextBtn(parent, "Testnet3 (Ts)");
+    lv_obj_set_size(testBtn, 196, 64);
+    lv_obj_align(testBtn, LV_ALIGN_TOP_RIGHT, -36, 0);
+    lv_obj_add_event_cb(testBtn, DcrNetworkBtnHandler, LV_EVENT_CLICKED, NULL);
+    g_standardReceiveWidgets.dcrNetTestBtn = testBtn;
+
+    lv_obj_t *cont = GuiCreateContainerWithParent(parent, 408, 86 * 5);
+    lv_obj_align(cont, LV_ALIGN_TOP_MID, 0, 80);
+    lv_obj_set_style_bg_color(cont, WHITE_COLOR, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(cont, LV_OPA_10 + LV_OPA_2, LV_PART_MAIN);
+    lv_obj_set_style_radius(cont, 24, LV_PART_MAIN);
+
+    for (uint32_t i = 0; i < 5; i++) {
+        char titleBuf[24] = {0};
+        char pathBuf[32] = {0};
+        snprintf(titleBuf, sizeof(titleBuf), "Account %u", (unsigned int)i);
+        snprintf(pathBuf, sizeof(pathBuf), "m/44'/42'/%u'  |  m/44'/1'/%u'",
+                 (unsigned int)i, (unsigned int)i);
+        lv_obj_t *title = GuiCreateTextLabel(cont, titleBuf);
+        lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 14 + 86 * i);
+        lv_obj_t *subTitle = GuiCreateNoticeLabel(cont, pathBuf);
+        lv_obj_align(subTitle, LV_ALIGN_TOP_LEFT, 24, 48 + 86 * i);
+        if (i + 1 < 5) {
+            lv_obj_t *line = GuiCreateLine(cont, points, 2);
+            lv_obj_align(line, LV_ALIGN_TOP_LEFT, 24, 86 * (i + 1));
+        }
+
+        PathWidgetsItem_t *item = &g_standardReceiveWidgets.dcrAccountWidgets[i];
+        item->checkBox = lv_btn_create(cont);
+        lv_obj_set_size(item->checkBox, 408, 72);
+        lv_obj_align(item->checkBox, LV_ALIGN_TOP_LEFT, 0, 7 + 86 * i);
+        lv_obj_set_style_bg_opa(item->checkBox, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(item->checkBox, LV_OPA_TRANSP, LV_STATE_CHECKED);
+        lv_obj_set_style_border_width(item->checkBox, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_outline_width(item->checkBox, 0, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(item->checkBox, 0, LV_PART_MAIN);
+        lv_obj_add_flag(item->checkBox, LV_OBJ_FLAG_CHECKABLE);
+        lv_obj_add_event_cb(item->checkBox, DcrAccountCheckHandler, LV_EVENT_CLICKED, NULL);
+        item->checkedImg = GuiCreateImg(item->checkBox, &imgMessageSelect);
+        lv_obj_align(item->checkedImg, LV_ALIGN_CENTER, 162, 0);
+        item->uncheckedImg = GuiCreateImg(item->checkBox, &imgUncheckCircle);
+        lv_obj_align(item->uncheckedImg, LV_ALIGN_CENTER, 162, 0);
+    }
+
+    lv_obj_t *btn = GuiCreateBtn(parent, USR_SYMBOL_CHECK);
+    lv_obj_align(btn, LV_ALIGN_BOTTOM_RIGHT, -36, -24);
+    lv_obj_add_event_cb(btn, ConfirmDcrSettingsHandler, LV_EVENT_CLICKED, NULL);
+    g_standardReceiveWidgets.confirmDcrSettingsBtn = btn;
+}
 
 static void GuiCreateQrCodeWidget(lv_obj_t *parent)
 {
@@ -969,6 +1127,8 @@ static void RefreshQrCode(void)
             strcpy_s(addressString, sizeof(addressString), addressDataItem.address);
         }
         lv_label_set_text(g_standardReceiveWidgets.addressLabel, addressString);
+    } else if (g_chainCard == HOME_WALLET_CARD_DCR) {
+        lv_label_set_text(g_standardReceiveWidgets.addressLabel, addressDataItem.address);
     }
 #endif
 
@@ -991,7 +1151,14 @@ static void RefreshQrCode(void)
         lv_label_set_text(g_standardReceiveWidgets.addressLabel, addressDataItem.address);
     }
 #endif
-    lv_label_set_text_fmt(g_standardReceiveWidgets.addressCountLabel, "%s-%u", _("account_head"), (unsigned int)addressDataItem.index);
+    if (IsDcrReceive()) {
+        lv_label_set_text_fmt(g_standardReceiveWidgets.addressCountLabel, "%s #%u - Addr-%u",
+                              g_dcrNetworkId == 1 ? "Testnet" : "Mainnet",
+                              (unsigned int)g_dcrAccountIndex,
+                              (unsigned int)addressDataItem.index);
+    } else {
+        lv_label_set_text_fmt(g_standardReceiveWidgets.addressCountLabel, "%s-%u", _("account_head"), (unsigned int)addressDataItem.index);
+    }
 #ifdef CYPHERPUNK_VERSION
     if (IsZcashReceive()) {
         if (g_zcashAddressType == ZCASH_ADDRESS_LEGACY) {
@@ -1021,7 +1188,7 @@ static void RefreshSwitchAccount(void)
         }
         ModelGetAddress(index, &addressDataItem);
         lv_label_set_text_fmt(g_standardReceiveWidgets.switchAddressWidgets[i].addressCountLabel, "%s-%u",
-                              IsZcashReceive() ? _("Address") : _("account_head"), (unsigned int)addressDataItem.index);
+                              (IsZcashReceive() || IsDcrReceive()) ? _("Address") : _("account_head"), (unsigned int)addressDataItem.index);
         CutAndFormatString(string, sizeof(string), addressDataItem.address, 24);
         lv_label_set_text(g_standardReceiveWidgets.switchAddressWidgets[i].addressLabel, string);
         lv_obj_clear_flag(g_standardReceiveWidgets.switchAddressWidgets[i].addressCountLabel, LV_OBJ_FLAG_HIDDEN);
@@ -1119,6 +1286,9 @@ static void ConfirmHandler(lv_event_t *e)
 
 static bool IsAccountSwitchable()
 {
+    if (IsDcrReceive()) {
+        return true;
+    }
 #ifdef WEB3_VERSION
     // all cosmos chain can switch account
     if (IsCosmosChain(g_chainCard)) {
@@ -1142,7 +1312,12 @@ static bool IsAccountSwitchable()
 
 static bool HasMoreBtn()
 {
-    return IsZcashReceive();
+    return IsZcashReceive() || IsDcrReceive();
+}
+
+static bool IsDcrReceive(void)
+{
+    return g_chainCard == HOME_WALLET_CARD_DCR;
 }
 
 /// Whether this is the Zcash receive screen of a wallet that can derive Zcash keys, which
@@ -1191,6 +1366,18 @@ static void ModelGetAddress(uint32_t index, AddressDataItem_t *item)
     memset_s(item, sizeof(*item), 0, sizeof(*item));
     char hdPath[BUFFER_SIZE_128] = {0};
     SimpleResponse_c_char *result = NULL;
+
+    if (g_chainCard == HOME_WALLET_CARD_DCR) {
+        ChainType xpubType = GetDcrXpubType(g_dcrNetworkId, g_dcrAccountIndex);
+        char *dcrXpub = (xpubType != XPUB_TYPE_NUM) ? GetCurrentAccountPublicKey(xpubType) : NULL;
+        if (dcrXpub != NULL && dcrXpub[0] != '\0') {
+            snprintf_s(hdPath, BUFFER_SIZE_128, "m/44'/%u'/%u'/0/%u",
+                       g_dcrNetworkId == 1 ? 1U : 42U,
+                       (unsigned int)g_dcrAccountIndex,
+                       (unsigned int)index);
+            result = dcr_get_address(dcrXpub, index);
+        }
+    }
 
 #ifdef CYPHERPUNK_VERSION
     if (g_chainCard == HOME_WALLET_CARD_ZEC) {
@@ -1296,6 +1483,8 @@ static void ModelGetAddress(uint32_t index, AddressDataItem_t *item)
         result = ton_get_address(xPub);
         break;
     }
+    case HOME_WALLET_CARD_DCR:
+        break;
     default:
         if (IsCosmosChain(g_chainCard)) {
             result = (SimpleResponse_c_char *) GetCosmosChainAddressByCoinTypeAndIndex(g_chainCard, index);
@@ -1369,10 +1558,12 @@ void GuiResetCurrentStandardAddressIndex(uint8_t index)
     g_qckChainSelectIndex[index] = 0;
     g_tgdChainSelectIndex[index] = 0;
     g_thorChainSelectIndex[index] = 0;
+    g_dcrSelectIndex[index] = 0;
 }
 
 void GuiResetAllStandardAddressIndex(void)
 {
+    memset_s(g_dcrSelectIndex, sizeof(g_dcrSelectIndex), 0, sizeof(g_dcrSelectIndex));
     memset_s(g_selectIndex, sizeof(g_selectIndex), 0, sizeof(g_selectIndex));
     memset_s(g_suiSelectIndex, sizeof(g_suiSelectIndex), 0, sizeof(g_suiSelectIndex));
     memset_s(g_stellarSelectIndex, sizeof(g_stellarSelectIndex), 0, sizeof(g_stellarSelectIndex));
@@ -1418,6 +1609,10 @@ void GuiResetAllStandardAddressIndex(void)
 
 static void SetCurrentSelectIndex(uint32_t selectIndex)
 {
+    if (IsDcrReceive()) {
+        g_dcrSelectIndex[GetCurrentAccountIndex()] = selectIndex;
+        return;
+    }
 #ifdef CYPHERPUNK_VERSION
     // The legacy index lives in RAM only, so the screen writes nothing to flash.
     if (IsZcashReceive()) {
@@ -1442,6 +1637,8 @@ static void SetCurrentSelectIndex(uint32_t selectIndex)
     case HOME_WALLET_CARD_XRP:
         g_xrpSelectIndex[GetCurrentAccountIndex()] = selectIndex;
         break;
+    case HOME_WALLET_CARD_DCR:
+        break;
     default:
         if (IsCosmosChain(g_chainCard)) {
             uint32_t *ptr = GetCosmosChainCurrentSelectIndex();
@@ -1458,6 +1655,9 @@ static void SetCurrentSelectIndex(uint32_t selectIndex)
 
 static uint32_t GetCurrentSelectIndex()
 {
+    if (IsDcrReceive()) {
+        return g_dcrSelectIndex[GetCurrentAccountIndex()];
+    }
 #ifdef CYPHERPUNK_VERSION
     if (IsZcashReceive()) {
         return g_zcashAddressType == ZCASH_ADDRESS_LEGACY ? g_zcashLegacyIndex : 0;

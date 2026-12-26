@@ -39,6 +39,8 @@ bool CheckViewTypeIsAllow(uint8_t viewType)
     case REMAPVIEW_AVAX:
     case REMAPVIEW_TRX:
     case REMAPVIEW_TRX_PERSONAL_MESSAGE:
+    case REMAPVIEW_DCR:
+    case REMAPVIEW_DCR_MESSAGE:
         return true;
     default:
         return false;
@@ -49,7 +51,9 @@ bool CheckViewTypeIsAllow(uint8_t viewType)
     return remapType == REMAPVIEW_BTC ||
            remapType == REMAPVIEW_BTC_MESSAGE ||
            remapType == REMAPVIEW_ZCASH ||
-           remapType == REMAPVIEW_ZCASH_BATCH_TX;
+           remapType == REMAPVIEW_ZCASH_BATCH_TX ||
+           remapType == REMAPVIEW_DCR ||
+           remapType == REMAPVIEW_DCR_MESSAGE;
 #endif
     return false;
 }
@@ -117,6 +121,10 @@ static const ViewHandlerEntry g_viewHandlerMap[] = {
     {XmrOutput, GuiGetMoneroKeyimagesQrCodeData, NULL, GuiGetMoneroOutputCheckResult, CHAIN_XMR, REMAPVIEW_XMR_OUTPUT},
     {XmrTxUnsigned, GuiGetMoneroSignedTransactionQrCodeData, NULL, GuiGetMoneroUnsignedTxCheckResult, CHAIN_XMR, REMAPVIEW_XMR_UNSIGNED},
 #endif
+#ifndef BTC_ONLY
+    {DcrTx, GuiGetDcrSignQrCodeData, GuiGetDcrSignUrDataUnlimited, GuiGetDcrCheckResult, CHAIN_DCR, REMAPVIEW_DCR},
+    {DcrMessage, GuiGetDcrMsgSignQrCodeData, GuiGetDcrMsgSignUrDataUnlimited, GuiGetDcrMsgCheckResult, CHAIN_DCR, REMAPVIEW_DCR_MESSAGE},
+#endif
 };
 
 static const ViewHandlerEntry *GetViewHandlerEntry(ViewType viewType);
@@ -153,14 +161,21 @@ GuiChainCoinType ViewTypeToChainTypeSwitch(uint8_t viewType)
     return CHAIN_BUTT;
 }
 
-#ifdef WEB3_VERSION
+#ifndef BTC_ONLY
 bool IsMessageType(uint8_t type)
 {
+#ifdef WEB3_VERSION
     return type == EthPersonalMessage || type == EthTypedData || type == TronPersonalMessage ||
            IsCosmosMsg(type) || type == SolanaMessage || IsAptosMsg(type) ||
-           IsIotaMsg(type) || type == BtcMsg || type == ArweaveMessage || type == CardanoSignData || type == CardanoSignCip8Data;
+           IsIotaMsg(type) || type == BtcMsg || type == ArweaveMessage || type == CardanoSignData || type == CardanoSignCip8Data ||
+           type == DcrMessage;
+#else
+    return type == DcrMessage;
+#endif
 }
+#endif
 
+#ifdef WEB3_VERSION
 bool isCatalystVotingRegistration(uint8_t type)
 {
     return type == CardanoCatalystVotingRegistration;

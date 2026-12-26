@@ -69,6 +69,8 @@ use ur_registry::ton::ton_sign_request::TonSignRequest;
 use ur_registry::tron::tron_sign_request::TronSignRequest;
 #[cfg(feature = "zcash")]
 use ur_registry::zcash::zcash_pczt::ZcashPczt;
+#[cfg(feature = "decred")]
+use app_decred::ur::{DcrSignMessage, DcrSignRequest, DCR_SIGN_MESSAGE_TYPE, DCR_SIGN_REQUEST_TYPE};
 #[cfg(feature = "zcash_cypherpunk")]
 use ur_registry::zcash::zcash_sign_batch::ZcashSignBatch;
 
@@ -163,10 +165,10 @@ pub const FRAGMENT_UNLIMITED_LENGTH: usize = 11000;
 
 #[repr(C)]
 pub struct UREncodeResult {
-    is_multi_part: bool,
+    pub(crate) is_multi_part: bool,
     pub data: *mut c_char,
-    encoder: PtrEncoder,
-    error_code: u32,
+    pub(crate) encoder: PtrEncoder,
+    pub(crate) error_code: u32,
     error_message: *mut c_char,
 }
 
@@ -258,8 +260,8 @@ impl_response!(UREncodeResult);
 
 #[repr(C)]
 pub struct UREncodeMultiResult {
-    data: *mut c_char,
-    error_code: u32,
+    pub(crate) data: *mut c_char,
+    pub(crate) error_code: u32,
     error_message: *mut c_char,
 }
 
@@ -372,6 +374,10 @@ pub enum ViewType {
     ZcashTx,
     #[cfg(feature = "zcash_cypherpunk")]
     ZcashBatchTx,
+    #[cfg(feature = "decred")]
+    DcrTx,
+    #[cfg(feature = "decred")]
+    DcrMessage,
     #[cfg(feature = "aptos")]
     AptosTx,
     #[cfg(feature = "monero")]
@@ -464,6 +470,10 @@ pub enum QRCodeType {
     ZcashPczt,
     #[cfg(feature = "zcash_cypherpunk")]
     ZcashSignBatch,
+    #[cfg(feature = "decred")]
+    DcrSignRequest,
+    #[cfg(feature = "decred")]
+    DcrSignMessage,
     #[cfg(feature = "monero")]
     XmrOutputSignRequest,
     #[cfg(feature = "monero")]
@@ -547,13 +557,13 @@ impl QRCodeType {
 
 #[repr(C)]
 pub struct URParseResult {
-    is_multi_part: bool,
-    progress: u32,
-    t: ViewType,
-    ur_type: QRCodeType,
-    data: PtrUR,
-    decoder: PtrDecoder,
-    error_code: u32,
+    pub(crate) is_multi_part: bool,
+    pub(crate) progress: u32,
+    pub(crate) t: ViewType,
+    pub(crate) ur_type: QRCodeType,
+    pub(crate) data: PtrUR,
+    pub(crate) decoder: PtrDecoder,
+    pub(crate) error_code: u32,
     error_message: PtrString,
 }
 
@@ -708,6 +718,14 @@ unsafe fn free_ur(ur_type: &QRCodeType, data: PtrUR) {
         QRCodeType::ZcashSignBatch => {
             free_ptr_with_type!(data, ZcashSignBatch);
         }
+        #[cfg(feature = "decred")]
+        QRCodeType::DcrSignRequest => {
+            free_ptr_with_type!(data, DcrSignRequest);
+        }
+        #[cfg(feature = "decred")]
+        QRCodeType::DcrSignMessage => {
+            free_ptr_with_type!(data, DcrSignMessage);
+        }
         #[cfg(feature = "monero")]
         QRCodeType::XmrOutputSignRequest => {
             free_ptr_with_type!(data, XmrOutput);
@@ -733,12 +751,12 @@ impl_response!(URParseResult);
 
 #[repr(C)]
 pub struct URParseMultiResult {
-    is_complete: bool,
-    t: ViewType,
-    ur_type: QRCodeType,
+    pub(crate) is_complete: bool,
+    pub(crate) t: ViewType,
+    pub(crate) ur_type: QRCodeType,
     progress: u32,
-    data: PtrUR,
-    error_code: u32,
+    pub(crate) data: PtrUR,
+    pub(crate) error_code: u32,
     error_message: PtrString,
 }
 
@@ -1077,6 +1095,20 @@ mod tests {
 }
 
 fn get_ur_type(ur: &String) -> Result<QRCodeType, URError> {
+    #[cfg(feature = "decred")]
+    {
+        if let Some(rest) = ur.strip_prefix("ur:") {
+            if let Some(slash) = rest.find('/') {
+                let kind = &rest[..slash];
+                if kind == DCR_SIGN_REQUEST_TYPE {
+                    return Ok(QRCodeType::DcrSignRequest);
+                }
+                if kind == DCR_SIGN_MESSAGE_TYPE {
+                    return Ok(QRCodeType::DcrSignMessage);
+                }
+            }
+        }
+    }
     let t = ur_parse_lib::keystone_ur_decoder::get_type(ur)?;
     QRCodeType::from(&t)
 }
@@ -1151,6 +1183,60 @@ fn _decode_ur<T: RegistryItem + TryFrom<Vec<u8>, Error = URError> + InferViewTyp
     }
 }
 
+#[cfg(feature = "decred")]
+fn _decode_custom_ur<T: TryFrom<Vec<u8>, Error = URError> + InferViewType>(
+    ur: String,
+    u: QRCodeType,
+) -> URParseResult {
+    match ur::decode(&ur) {
+        Ok((ur::ur::Kind::MultiPart, _)) => match KeystoneURDecoder::from_first_part(&ur) {
+            Ok(decoder) => URParseResult::multi(
+                decoder.progress() as u32,
+                ViewType::ViewTypeUnKnown,
+                u,
+                decoder,
+            ),
+            Err(error) => URParseResult::from(error),
+        },
+        Ok((ur::ur::Kind::SinglePart, cbor)) => match T::try_from(cbor) {
+            Ok(data) => match InferViewType::infer(&data) {
+                Ok(t) => URParseResult::single(t, u, data),
+                Err(e) => URParseResult::from(e),
+            },
+            Err(e) => URParseResult::from(e),
+        },
+        Err(error) => URParseResult::from(URError::UrDecodeError(error.to_string())),
+    }
+}
+
+#[cfg(feature = "decred")]
+fn _receive_custom_ur<T: TryFrom<Vec<u8>, Error = URError> + InferViewType>(
+    ur: String,
+    u: QRCodeType,
+    decoder: &mut KeystoneURDecoder,
+) -> URParseMultiResult {
+    if let Err(error) = decoder.receive(&ur) {
+        return URParseMultiResult::from(error);
+    }
+    if !decoder.complete() {
+        return URParseMultiResult::un_complete(ViewType::ViewTypeUnKnown, u, decoder.progress());
+    }
+    let cbor = match decoder.message() {
+        Ok(cbor) => cbor,
+        Err(error) => return URParseMultiResult::from(error),
+    };
+    if let Err(error) = validate_reassembled_cbor(&cbor) {
+        return URParseMultiResult::from(error);
+    }
+    match T::try_from(cbor) {
+        Ok(data) => match InferViewType::infer(&data) {
+            Ok(t) => URParseMultiResult::success(t, u, data),
+            Err(error) => URParseMultiResult::from(error),
+        },
+        Err(error) => URParseMultiResult::from(error),
+    }
+}
+
 pub fn decode_ur(ur: String) -> URParseResult {
     let ur = ur.trim().to_lowercase();
     if let Err(error) = validate_single_part_cbor(&ur) {
@@ -1221,6 +1307,10 @@ pub fn decode_ur(ur: String) -> URParseResult {
         QRCodeType::ZcashPczt => _decode_ur::<ZcashPczt>(ur, ur_type),
         #[cfg(feature = "zcash_cypherpunk")]
         QRCodeType::ZcashSignBatch => _decode_ur::<ZcashSignBatch>(ur, ur_type),
+        #[cfg(feature = "decred")]
+        QRCodeType::DcrSignRequest => _decode_custom_ur::<DcrSignRequest>(ur, ur_type),
+        #[cfg(feature = "decred")]
+        QRCodeType::DcrSignMessage => _decode_custom_ur::<DcrSignMessage>(ur, ur_type),
         #[cfg(feature = "monero")]
         QRCodeType::XmrOutputSignRequest => _decode_ur::<XmrOutput>(ur, ur_type),
         #[cfg(feature = "monero")]
@@ -1337,6 +1427,10 @@ fn receive_ur(ur: String, decoder: &mut KeystoneURDecoder) -> URParseMultiResult
         QRCodeType::ZcashPczt => _receive_ur::<ZcashPczt>(ur, ur_type, decoder),
         #[cfg(feature = "zcash_cypherpunk")]
         QRCodeType::ZcashSignBatch => _receive_ur::<ZcashSignBatch>(ur, ur_type, decoder),
+        #[cfg(feature = "decred")]
+        QRCodeType::DcrSignRequest => _receive_custom_ur::<DcrSignRequest>(ur, ur_type, decoder),
+        #[cfg(feature = "decred")]
+        QRCodeType::DcrSignMessage => _receive_custom_ur::<DcrSignMessage>(ur, ur_type, decoder),
         #[cfg(feature = "monero")]
         QRCodeType::XmrOutputSignRequest => _receive_ur::<XmrOutput>(ur, ur_type, decoder),
         #[cfg(feature = "monero")]

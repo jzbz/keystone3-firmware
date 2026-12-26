@@ -30,4 +30,6 @@ UREncodeResult *GuiGetImTokenData(void);
 UREncodeResult *GuiGetThorWalletData(void);
 UREncodeResult *GuiGetKeystoneConnectWalletDataBip39(void);
 UREncodeResult *GuiGetKeystoneConnectWalletDataSlip39(void);
+UREncodeResult *GuiGetDcrAccountsData(void);
+UREncodeResult *GuiGetDcrDpubData(void);
 #endif

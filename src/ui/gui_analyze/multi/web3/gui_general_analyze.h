@@ -220,6 +220,20 @@
         GuiGetZcashGUIData, \
         NULL, \
         FreeZcashMemory, \
+    }, \
+    { \
+        REMAPVIEW_DCR, \
+        GUI_DCR_TX_TEMPLATE, \
+        GuiGetDcrGUIData, \
+        NULL, \
+        FreeDcrMemory, \
+    }, \
+    { \
+        REMAPVIEW_DCR_MESSAGE, \
+        GUI_DCR_MSG_TEMPLATE, \
+        GuiGetDcrMsgGUIData, \
+        NULL, \
+        FreeDcrMsgMemory, \
     }
 #endif
 #endif

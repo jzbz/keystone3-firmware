@@ -139,6 +139,10 @@ GetCustomContainerFunc GetOtherChainCustomFunc(char *funcName)
         return GuiCustomPathNotice;
     } else if (!strcmp(funcName, "GuiZcashOverview")) {
         return GuiZcashOverview;
+    } else if (!strcmp(funcName, "GuiDcrTxOverview")) {
+        return GuiDcrTxOverview;
+    } else if (!strcmp(funcName, "GuiDcrMsgOverview")) {
+        return GuiDcrMsgOverview;
     }
 
     return NULL;
