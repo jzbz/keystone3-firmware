@@ -3,12 +3,15 @@
 #include "utils/define.h"
 #include "cJSON.h"
 #include "account_public_info.h"
+#include "gui_lock_widgets.h"
 #include "keystore.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include "user_memory.h"
+
+bool GuiIsSetup(void);
 
 #define COIN_TYPE_SIZE 4
 #define SOLANA_COIN_TYPE 501U
@@ -127,6 +130,7 @@ void GetDeviceUsbPubkeyService(EAPDURequestPayload_t *payload)
     uint32_t coinType = 0;
     char path[BUFFER_SIZE_32] = {0};
     char *pubKey = NULL;
+    StatusEnum responseStatus = RSP_SUCCESS_CODE;
 
     result = (EAPDUResponsePayload_t *)SRAM_MALLOC(sizeof(EAPDUResponsePayload_t));
     if (result == NULL) {
@@ -147,6 +151,16 @@ void GetDeviceUsbPubkeyService(EAPDURequestPayload_t *payload)
 
 #ifndef BTC_ONLY
     if (coinType == DECRED_COIN_TYPE || coinType == DECRED_TESTNET_COIN_TYPE) {
+        if (GuiLockScreenIsTop()) {
+            cJSON_AddStringToObject(root, "error", "Device is locked");
+            responseStatus = PRS_PARSING_DISALLOWED;
+            goto create_response;
+        }
+        if (GuiIsSetup()) {
+            cJSON_AddStringToObject(root, "error", "Device setup not finished");
+            responseStatus = PRS_PARSING_DISALLOWED;
+            goto create_response;
+        }
         uint32_t account = 0;
         if (!ParseDcrDerivationPath(payload->data + COIN_TYPE_SIZE,
                                     payload->dataLen - COIN_TYPE_SIZE,
@@ -225,7 +239,7 @@ create_response:
 
     result->data = (uint8_t *)json_str;
     result->dataLen = strlen((char *)result->data);
-    result->status = RSP_SUCCESS_CODE;
+    result->status = responseStatus;
     result->cla = EAPDU_PROTOCOL_HEADER;
     result->commandType = CMD_GET_DEVICE_USB_PUBKEY;
     result->requestID = payload->requestID;

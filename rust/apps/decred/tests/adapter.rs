@@ -164,7 +164,9 @@ fn mainnet_and_testnet_tx_review_and_sign_including_op_return_and_nonfinal_seq()
         assert!(!parsed.is_ticket_purchase);
         assert!(parsed.to[0].address.starts_with(expected_prefix));
         assert!(parsed.change[0].address.starts_with(expected_prefix));
-        assert_eq!(parsed.op_returns, vec!["koban".to_string()]);
+        assert_eq!(parsed.op_returns.len(), 1);
+        assert_eq!(parsed.op_returns[0].text, "koban");
+        assert!(parsed.op_returns[0].is_text);
         assert_eq!(parsed.lock_time.as_deref(), Some("123456"));
         assert_eq!(parsed.expiry.as_deref(), Some("654321"));
         assert!(parsed.has_nonfinal_sequence);
@@ -271,7 +273,25 @@ fn sstx_ticket_purchase_and_message_signing_end_to_end() {
         Some(Address::p2pkh(vote_hash, Network::Mainnet).encode().as_str())
     );
     assert_eq!(parsed.ticket_commitments.len(), 1);
+    assert_eq!(
+        parsed.ticket_commitments[0].fee_limits,
+        "Vote <= 0.16777216 DCR, Rev <= 0.16777216 DCR (0x5858)"
+    );
+    assert!(parsed.ticket_commitments[0].has_nonzero_fee_limits);
+    assert!(parsed.external_change_warning.is_none());
     assert_eq!(parsed.change.len(), 1);
+
+    // Unproven external OP_SSTXCHANGE must raise external_change_warning and
+    // be included in the headline total_send_value.
+    let mut ext_chg_req = req.clone();
+    ext_chg_req.outputs[2].is_change = false;
+    ext_chg_req.outputs[2].branch = None;
+    ext_chg_req.outputs[2].index = None;
+    let ext_payload = encode_sign_request(&ext_chg_req).unwrap();
+    let ext_parsed = parse_sign_request(&ext_payload, &dpub).unwrap();
+    assert!(ext_parsed.external_change_warning.is_some());
+    assert_eq!(ext_parsed.to.len(), 1);
+    assert_eq!(ext_parsed.total_send_value, "79.999946 DCR");
 
     let signed = sign_sign_request(&payload, &TEST_SEED).unwrap();
     assert_eq!(MsgTx::parse_full(&signed).unwrap().tx_out.len(), 3);
@@ -332,4 +352,124 @@ fn dcrd_leading_zero_seed_uses_decred_hardened_derivation() {
     let expected = master.account_key(&secp, 0).unwrap().neuter(&secp).to_base58();
     let got = get_account_xpub_by_seed(&TEST_SEED, Network::Mainnet, 0).unwrap();
     assert_eq!(got, expected);
+}
+
+#[test]
+fn fee_limits_and_display_sanitization_and_device_bounds() {
+    use app_decred::{
+        format_message_for_display, format_op_return, format_sstx_fee_limits,
+        MAX_DEVICE_MESSAGE_BYTES,
+    };
+
+    assert_eq!(format_sstx_fee_limits(0x0000), ("None (0 DCR)".to_string(), false));
+    assert_eq!(
+        format_sstx_fee_limits(0x5858),
+        (
+            "Vote <= 0.16777216 DCR, Rev <= 0.16777216 DCR (0x5858)".to_string(),
+            true
+        )
+    );
+    assert_eq!(
+        format_sstx_fee_limits(0x7f7f),
+        (
+            "Vote <= 100% (ALL), Rev <= 100% (ALL) (0x7f7f)".to_string(),
+            true
+        )
+    );
+    // Non-zero reserved bit with unset flags still flags has_nonzero_fee_limits.
+    assert_eq!(
+        format_sstx_fee_limits(0x8000),
+        ("Vote 0 DCR, Rev 0 DCR (0x8000)".to_string(), true)
+    );
+
+    // Empty vs literal ASCII "<empty>" / "0x1234" vs bidi override / CR spoofing.
+    let empty_op = format_op_return(b"");
+    assert!(!empty_op.is_text);
+    assert_eq!(empty_op.text, "0x");
+
+    let lit_empty = format_op_return(b"<empty>");
+    assert!(lit_empty.is_text);
+    assert_eq!(lit_empty.text, "<empty>");
+
+    let bidi = format_op_return("hello\u{202e}dlrow".as_bytes());
+    assert!(!bidi.is_text);
+    assert!(bidi.text.starts_with("0x"));
+
+    let cr_msg = format_message_for_display(b"pay 1 DCR\rpay 99 DCR");
+    assert!(!cr_msg.1);
+    assert!(cr_msg.0.starts_with("0x"));
+
+    // Oversized message rejected by device review bound.
+    let dpub = get_account_xpub_by_seed(&TEST_SEED, Network::Mainnet, 0).unwrap();
+    let acct_pub = ExtPubKey::from_base58(&dpub).unwrap();
+    let big_msg = MessageSignRequest {
+        format_version: MESSAGE_FORMAT_VERSION,
+        network: Network::Mainnet.airgap_id(),
+        account: 0,
+        branch: BRANCH_EXTERNAL,
+        index: 0,
+        message: vec![b'A'; MAX_DEVICE_MESSAGE_BYTES + 1],
+        account_fp: Some(acct_pub.fingerprint()),
+    };
+    let big_payload = encode_message_sign_request(&big_msg).unwrap();
+    assert!(check_message_request(&big_payload, &dpub).is_err());
+    assert!(parse_message_request(&big_payload, &dpub).is_err());
+    assert!(sign_message_request(&big_payload, &TEST_SEED).is_err());
+}
+
+#[test]
+fn dcr_accounts_canonical_cbor_layout_and_strict_validation() {
+    // Pin the exact canonical CBOR layout shared with dcr-koban:
+    // { 1: master_fp, 2: [ { 1: xpub, 2: path, 3: network, 4: account, 5: account_fp } ], 3: device }
+    let dpub = "dpubZEwWaBr5dtmp5BfTGwQdZC8feoyGK5JMYHkxycvk58YzPDtMQur5uHmpT2CxorMxmQezrnzrb9Ki5Dq4cfStQtPrHc1eeFqHdKtnyy4pttK";
+    let accounts = build_accounts_ur([0x11, 0x22, 0x33, 0x44], &[dpub], Some("Keystone 3 Pro"))
+        .unwrap();
+    let cbor = accounts.to_cbor().unwrap();
+
+    // Verify wire keys explicitly using minicbor::Decoder (key 1 = xpub, 2 = path, 3 = net, 4 = acct, 5 = fp).
+    let mut d = minicbor::Decoder::new(&cbor);
+    assert_eq!(d.map().unwrap(), Some(3));
+    assert_eq!(d.u8().unwrap(), 1);
+    assert_eq!(d.bytes().unwrap(), &[0x11, 0x22, 0x33, 0x44]);
+    assert_eq!(d.u8().unwrap(), 2);
+    assert_eq!(d.array().unwrap(), Some(1));
+    assert_eq!(d.map().unwrap(), Some(5));
+    assert_eq!(d.u8().unwrap(), 1);
+    assert_eq!(d.str().unwrap(), dpub);
+    assert_eq!(d.u8().unwrap(), 2);
+    assert_eq!(d.str().unwrap(), "m/44'/42'/0'");
+    assert_eq!(d.u8().unwrap(), 3);
+    assert_eq!(d.u8().unwrap(), 0);
+    assert_eq!(d.u8().unwrap(), 4);
+    assert_eq!(d.u32().unwrap(), 0);
+    assert_eq!(d.u8().unwrap(), 5);
+    assert_eq!(d.bytes().unwrap(), &accounts.accounts[0].account_fp);
+    assert_eq!(d.u8().unwrap(), 3);
+    assert_eq!(d.str().unwrap(), "Keystone 3 Pro");
+    assert_eq!(d.position(), cbor.len());
+
+    // Exact golden hex pinned identically in dcr-koban's keystone.rs test.
+    let expected_hex = concat!(
+        "a30144112233440281a501786f",
+        "647075625a4577576142723564746d7035426654477751645a433866656f7947",
+        "4b354a4d59486b787963766b3538597a5044744d5175723575486d7054324378",
+        "6f724d786d51657a726e7a7262394b6935447134636653745174507248633165",
+        "65467148644b746e7979347074744b",
+        "026c6d2f3434272f3432272f3027030004000544",
+    );
+    let actual_hex = hex::encode(&cbor);
+    assert!(
+        actual_hex.starts_with(expected_hex),
+        "unexpected canonical dcr-accounts CBOR hex: {actual_hex}"
+    );
+    let fp_hex = hex::encode(accounts.accounts[0].account_fp);
+    let full_expected_hex = format!(
+        "{expected_hex}{fp_hex}036e4b657973746f6e6520332050726f"
+    );
+    assert_eq!(actual_hex, full_expected_hex);
+
+    // Reject indefinite outer map and unknown keys in single-bytes map.
+    assert!(DcrSignRequest::try_from(vec![0xbf, 0x01, 0x41, 0x00, 0xff]).is_err());
+    assert!(DcrSignRequest::try_from(vec![0xa2, 0x01, 0x41, 0x00, 0x02, 0x00]).is_err());
+    assert!(DcrAccounts::try_from(cbor).is_ok());
 }

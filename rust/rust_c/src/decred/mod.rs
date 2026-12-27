@@ -37,22 +37,6 @@ pub unsafe extern "C" fn dcr_get_address(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn dcr_get_branch_address(
-    dpub: PtrString,
-    branch: u32,
-    index: u32,
-) -> *mut SimpleResponse<c_char> {
-    if dpub.is_null() {
-        return SimpleResponse::from(RustCError::InvalidXPub).simple_c_ptr();
-    }
-    let dpub = recover_c_char(dpub);
-    match app_decred::get_address(&dpub, branch, index) {
-        Ok(address) => SimpleResponse::success(convert_c_char(address)).simple_c_ptr(),
-        Err(e) => SimpleResponse::from(e).simple_c_ptr(),
-    }
-}
-
 /// Derive the Decred account extended public key (`dpub...` for mainnet,
 /// `tpub...` for testnet3) from the wallet seed using `dcrd`'s hardened
 /// derivation.
@@ -147,13 +131,13 @@ pub unsafe extern "C" fn dcr_inspect_tx_target(
         return false;
     }
     let sign_request = extract_ptr_with_type!(tx, DcrSignRequest);
-    match app_decred::inspect_sign_request_target(sign_request.get_data()) {
-        Ok(target) => {
+    match sign_request.cached_target() {
+        Some(target) => {
             *out_network_id = target.network.airgap_id();
             *out_account = target.account;
             true
         }
-        Err(_) => false,
+        None => false,
     }
 }
 
@@ -168,13 +152,13 @@ pub unsafe extern "C" fn dcr_inspect_msg_target(
         return false;
     }
     let sign_msg = extract_ptr_with_type!(msg, DcrSignMessage);
-    match app_decred::inspect_message_request_target(sign_msg.get_data()) {
-        Ok(target) => {
+    match sign_msg.cached_target() {
+        Some(target) => {
             *out_network_id = target.network.airgap_id();
             *out_account = target.account;
             true
         }
-        Err(_) => false,
+        None => false,
     }
 }
 
@@ -371,7 +355,8 @@ mod tests {
 
     #[test]
     fn dcr_sign_request_and_message_ur_decode_through_rust_c() {
-        let payload = vec![0xde, 0xad, 0xbe, 0xef];
+        // Valid inner CBOR payloads pass both outer and inner sandbox validation.
+        let payload = vec![0x84, 0x03, 0x01, 0x00, 0x00];
         let tx_cbor = DcrSignRequest::new(payload.clone()).to_cbor().unwrap();
         let tx_ur = ur_parse_lib::keystone_ur_encoder::probe_encode(
             &tx_cbor,
@@ -406,13 +391,37 @@ mod tests {
             assert_eq!(req.get_data(), payload.as_slice());
             parsed_msg.free();
         }
+
+        // Malformed inner CBOR (truncated map 0xde 0xad...) must be rejected by
+        // the inner CBOR sandbox validator even though outer `{ 1: bytes }` is valid.
+        let bad_inner = vec![0xde, 0xad, 0xbe, 0xef];
+        let bad_cbor = DcrSignRequest::new(bad_inner).to_cbor().unwrap();
+        let bad_ur = ur_parse_lib::keystone_ur_encoder::probe_encode(
+            &bad_cbor,
+            FRAGMENT_MAX_LENGTH_DEFAULT,
+            DCR_SIGN_REQUEST_TYPE.to_string(),
+        )
+        .unwrap();
+        let bad_parsed = decode_ur(bad_ur.data.clone());
+        assert_ne!(bad_parsed.error_code, 0);
+        unsafe {
+            bad_parsed.free();
+        }
     }
 
     #[test]
     fn dcr_multipart_ur_reassembly_and_accounts_ffi_roundtrip() {
         // Multi-part fountain encode -> C FFI parse_ur + receive reassembly
-        // (exercises KeystoneURDecoder, FragmentBudget, and sandbox_parser::validate_cbor).
-        let big_payload: Vec<u8> = (0u8..=255).cycle().take(420).collect();
+        // (exercises KeystoneURDecoder, FragmentBudget, and outer+inner sandbox_parser::validate_cbor).
+        let raw_bytes: Vec<u8> = (0u8..=255).cycle().take(420).collect();
+        let mut big_payload = Vec::new();
+        minicbor::Encoder::new(&mut big_payload)
+            .array(2)
+            .unwrap()
+            .u32(3)
+            .unwrap()
+            .bytes(&raw_bytes)
+            .unwrap();
         let tx_cbor = DcrSignRequest::new(big_payload.clone()).to_cbor().unwrap();
         let probed = ur_parse_lib::keystone_ur_encoder::probe_encode(
             &tx_cbor,

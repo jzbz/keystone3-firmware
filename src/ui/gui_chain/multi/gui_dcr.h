@@ -26,4 +26,7 @@ UREncodeResult *GuiGetDcrMsgSignQrCodeData(void);
 UREncodeResult *GuiGetDcrMsgSignUrDataUnlimited(void);
 void FreeDcrMsgMemory(void);
 
+UREncodeResult *GuiGetDcrAccountsData(void);
+UREncodeResult *GuiGetDcrDpubData(void);
+
 #endif

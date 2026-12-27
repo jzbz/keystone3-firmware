@@ -1,12 +1,14 @@
 use alloc::vec::Vec;
 use core::ptr::null_mut;
 
-use app_decred::{DisplayItem, ParsedDcrMessage, ParsedDcrTx};
+use app_decred::{
+    DisplayItem, OpReturnDisplay, ParsedDcrMessage, ParsedDcrTx, TicketCommitmentDisplay,
+};
 
+use crate::common::ffi::VecFFI;
 use crate::common::free::Free;
 use crate::common::types::{Ptr, PtrString, PtrT};
 use crate::common::utils::convert_c_char;
-use crate::common::ffi::VecFFI;
 use crate::{free_ptr_with_type, free_str_ptr, free_vec, impl_c_ptr};
 
 #[repr(C)]
@@ -32,8 +34,45 @@ impl Free for DisplayDcrTxItem {
 }
 
 #[repr(C)]
+pub struct DisplayDcrTicketCommitment {
+    pub address: PtrString,
+    pub value: PtrString,
+    pub fee_limits: PtrString,
+    pub has_nonzero_fee_limits: bool,
+}
+
+impl From<&TicketCommitmentDisplay> for DisplayDcrTicketCommitment {
+    fn from(item: &TicketCommitmentDisplay) -> Self {
+        Self {
+            address: convert_c_char(item.address.clone()),
+            value: convert_c_char(item.value.clone()),
+            fee_limits: convert_c_char(item.fee_limits.clone()),
+            has_nonzero_fee_limits: item.has_nonzero_fee_limits,
+        }
+    }
+}
+
+impl Free for DisplayDcrTicketCommitment {
+    unsafe fn free(&self) {
+        free_str_ptr!(self.address);
+        free_str_ptr!(self.value);
+        free_str_ptr!(self.fee_limits);
+    }
+}
+
+#[repr(C)]
 pub struct DisplayDcrTextItem {
     pub text: PtrString,
+    pub is_text: bool,
+}
+
+impl From<&OpReturnDisplay> for DisplayDcrTextItem {
+    fn from(item: &OpReturnDisplay) -> Self {
+        Self {
+            text: convert_c_char(item.text.clone()),
+            is_text: item.is_text,
+        }
+    }
 }
 
 impl Free for DisplayDcrTextItem {
@@ -57,7 +96,8 @@ pub struct DisplayDcrTx {
     pub op_returns: Ptr<VecFFI<DisplayDcrTextItem>>,
     pub ticket_price: PtrString,
     pub ticket_voting_address: PtrString,
-    pub ticket_commitments: Ptr<VecFFI<DisplayDcrTxItem>>,
+    pub ticket_commitments: Ptr<VecFFI<DisplayDcrTicketCommitment>>,
+    pub external_change_warning: PtrString,
     pub lock_time: PtrString,
     pub expiry: PtrString,
     pub has_nonfinal_sequence: bool,
@@ -73,14 +113,12 @@ impl From<&ParsedDcrTx> for DisplayDcrTx {
         let op_returns: Vec<DisplayDcrTextItem> = tx
             .op_returns
             .iter()
-            .map(|s| DisplayDcrTextItem {
-                text: convert_c_char(s.clone()),
-            })
+            .map(DisplayDcrTextItem::from)
             .collect();
-        let ticket_commitments: Vec<DisplayDcrTxItem> = tx
+        let ticket_commitments: Vec<DisplayDcrTicketCommitment> = tx
             .ticket_commitments
             .iter()
-            .map(DisplayDcrTxItem::from)
+            .map(DisplayDcrTicketCommitment::from)
             .collect();
         Self {
             network: convert_c_char(tx.network.clone()),
@@ -105,6 +143,11 @@ impl From<&ParsedDcrTx> for DisplayDcrTx {
                 .map(|s| convert_c_char(s.clone()))
                 .unwrap_or(null_mut()),
             ticket_commitments: VecFFI::from(ticket_commitments).c_ptr(),
+            external_change_warning: tx
+                .external_change_warning
+                .as_ref()
+                .map(|s| convert_c_char(s.clone()))
+                .unwrap_or(null_mut()),
             lock_time: tx
                 .lock_time
                 .as_ref()
@@ -135,6 +178,7 @@ impl Free for DisplayDcrTx {
         free_str_ptr!(self.ticket_price);
         free_str_ptr!(self.ticket_voting_address);
         free_vec!(self.ticket_commitments);
+        free_str_ptr!(self.external_change_warning);
         free_str_ptr!(self.lock_time);
         free_str_ptr!(self.expiry);
     }

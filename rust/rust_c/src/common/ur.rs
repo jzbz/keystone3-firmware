@@ -1184,7 +1184,28 @@ fn _decode_ur<T: RegistryItem + TryFrom<Vec<u8>, Error = URError> + InferViewTyp
 }
 
 #[cfg(feature = "decred")]
-fn _decode_custom_ur<T: TryFrom<Vec<u8>, Error = URError> + InferViewType>(
+trait InnerCborPayload {
+    fn inner_cbor(&self) -> &[u8];
+}
+
+#[cfg(feature = "decred")]
+impl InnerCborPayload for DcrSignRequest {
+    fn inner_cbor(&self) -> &[u8] {
+        self.get_data()
+    }
+}
+
+#[cfg(feature = "decred")]
+impl InnerCborPayload for DcrSignMessage {
+    fn inner_cbor(&self) -> &[u8] {
+        self.get_data()
+    }
+}
+
+#[cfg(feature = "decred")]
+fn _decode_custom_ur<
+    T: TryFrom<Vec<u8>, Error = URError> + InferViewType + InnerCborPayload,
+>(
     ur: String,
     u: QRCodeType,
 ) -> URParseResult {
@@ -1199,10 +1220,15 @@ fn _decode_custom_ur<T: TryFrom<Vec<u8>, Error = URError> + InferViewType>(
             Err(error) => URParseResult::from(error),
         },
         Ok((ur::ur::Kind::SinglePart, cbor)) => match T::try_from(cbor) {
-            Ok(data) => match InferViewType::infer(&data) {
-                Ok(t) => URParseResult::single(t, u, data),
-                Err(e) => URParseResult::from(e),
-            },
+            Ok(data) => {
+                if let Err(error) = validate_reassembled_cbor(data.inner_cbor()) {
+                    return URParseResult::from(error);
+                }
+                match InferViewType::infer(&data) {
+                    Ok(t) => URParseResult::single(t, u, data),
+                    Err(e) => URParseResult::from(e),
+                }
+            }
             Err(e) => URParseResult::from(e),
         },
         Err(error) => URParseResult::from(URError::UrDecodeError(error.to_string())),
@@ -1210,7 +1236,9 @@ fn _decode_custom_ur<T: TryFrom<Vec<u8>, Error = URError> + InferViewType>(
 }
 
 #[cfg(feature = "decred")]
-fn _receive_custom_ur<T: TryFrom<Vec<u8>, Error = URError> + InferViewType>(
+fn _receive_custom_ur<
+    T: TryFrom<Vec<u8>, Error = URError> + InferViewType + InnerCborPayload,
+>(
     ur: String,
     u: QRCodeType,
     decoder: &mut KeystoneURDecoder,
@@ -1229,10 +1257,15 @@ fn _receive_custom_ur<T: TryFrom<Vec<u8>, Error = URError> + InferViewType>(
         return URParseMultiResult::from(error);
     }
     match T::try_from(cbor) {
-        Ok(data) => match InferViewType::infer(&data) {
-            Ok(t) => URParseMultiResult::success(t, u, data),
-            Err(error) => URParseMultiResult::from(error),
-        },
+        Ok(data) => {
+            if let Err(error) = validate_reassembled_cbor(data.inner_cbor()) {
+                return URParseMultiResult::from(error);
+            }
+            match InferViewType::infer(&data) {
+                Ok(t) => URParseMultiResult::success(t, u, data),
+                Err(error) => URParseMultiResult::from(error),
+            }
+        }
         Err(error) => URParseMultiResult::from(error),
     }
 }

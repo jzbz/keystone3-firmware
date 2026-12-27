@@ -499,6 +499,7 @@ void GuiStandardReceiveDeInit(void)
 {
     GUI_DEL_OBJ(g_standardReceiveWidgets.moreCont)
     GUI_DEL_OBJ(g_standardReceiveWidgets.attentionCont)
+    GUI_DEL_OBJ(g_standardReceiveWidgets.inputAccountCont)
     GUI_DEL_OBJ(g_standardReceiveWidgets.cont)
 
     CLEAR_OBJECT(g_standardReceiveWidgets);

@@ -75,6 +75,17 @@ impl FragmentBudget {
         } else {
             (limit, max_parts, max_work)
         };
+        #[cfg(feature = "decred")]
+        let (limit, max_parts, max_work) = if prefix.eq_ignore_ascii_case("ur:dcr-sign-request")
+            || prefix.eq_ignore_ascii_case("ur:dcr-sign-message")
+        {
+            // Outer `{ 1: bytes }` CBOR wrapper adds <= 64 bytes above the inner
+            // 16 KiB device package limit (stays strictly under the 17 KiB
+            // Multi-Coins and 32 KiB Cypherpunk MPU CBOR sandbox caps).
+            (app_decred::MAX_DEVICE_PACKAGE_BYTES + 64, MAX_PARTS, MAX_WORK)
+        } else {
+            (limit, max_parts, max_work)
+        };
         let (kind, cbor) = ur::decode(value).map_err(|_| "invalid UR fragment")?;
         if kind != ur::ur::Kind::MultiPart {
             return Err("expected multipart UR".into());

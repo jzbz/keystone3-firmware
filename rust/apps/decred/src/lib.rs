@@ -7,9 +7,10 @@
 //! - Multi-account support (accounts `0..N`), including account-targeted
 //!   inspection so the firmware routes each request to its exact stored xpub.
 //! - Trustless transaction review & signing for regular P2PKH spends,
-//!   `OP_RETURN` memos, `SStx` staking ticket purchases, and mature stake-tree
-//!   spends (`OP_SSTXCHANGE`, `OP_SSGEN`, `OP_SSRTX`), surfacing `lock_time`,
-//!   `expiry`, and non-final sequence warnings.
+//!   `OP_RETURN` memos, `SStx` staking ticket purchases (with decoded vote and
+//!   revocation fee limits), and mature stake-tree spends (`OP_SSTXCHANGE`,
+//!   `OP_SSGEN`, `OP_SSRTX`), surfacing `lock_time`, `expiry`, and non-final
+//!   sequence warnings.
 //! - Decred message signing (`ur:dcr-sign-message` -> `ur:dcr-signature`,
 //!   65-byte compact recoverable BLAKE-256 ECDSA signature).
 //! - Rich wallet-linking QR export (`ur:dcr-accounts`) and plain `dpub`/`tpub`.
@@ -42,10 +43,34 @@ pub mod hd {
 }
 
 /// BIP44 account depth (`m/44'/coin'/account'`).
-const ACCOUNT_DEPTH: u8 = 3;
+pub(crate) const ACCOUNT_DEPTH: u8 = 3;
 
-/// Maximum CBOR payload length accepted on-device (64 KiB, well within MCU RAM).
-const MAX_DEVICE_PACKAGE_BYTES: usize = 64 * 1024;
+/// Maximum inner CBOR payload length accepted on-device (16 KiB).
+///
+/// Fits strictly within both `MPU_SANDBOX_CBOR_INPUT_MAX_SIZE` on Multi-Coins
+/// (17 KiB) and Cypherpunk (32 KiB) firmware builds while comfortably covering
+/// reviewable multi-input Decred transactions.
+pub const MAX_DEVICE_PACKAGE_BYTES: usize = 16 * 1024;
+
+/// Maximum inputs accepted on-device so LVGL review height and MCU SRAM stay
+/// tightly bounded and every input is individually inspectable.
+pub const MAX_DEVICE_INPUTS: usize = 32;
+
+/// Maximum outputs accepted on-device so LVGL review height stays strictly
+/// below `LV_COORD_MAX` with zero hidden outputs.
+pub const MAX_DEVICE_OUTPUTS: usize = 32;
+
+/// Maximum `OP_RETURN` outputs accepted on-device.
+pub const MAX_DEVICE_OP_RETURNS: usize = 4;
+
+/// Maximum message byte length accepted on-device for `ur:dcr-sign-message`.
+pub const MAX_DEVICE_MESSAGE_BYTES: usize = 2048;
+
+const SSTX_VOTE_FRACTION_FLAG: u16 = 0x0040;
+const SSTX_VOTE_RETURN_FRACTION_MASK: u16 = 0x003f;
+const SSTX_REV_FRACTION_FLAG: u16 = 0x4000;
+const SSTX_REV_RETURN_FRACTION_MASK: u16 = 0x3f00;
+const SSTX_REV_RETURN_FRACTION_SHIFT: u16 = 8;
 
 /// Parse a stored Decred extended public key (`dpub...` / `tpub...` / `spub...` / `rpub...`).
 pub fn account_from_dpub(dpub: &str) -> Result<ExtPubKey> {
@@ -62,34 +87,90 @@ pub fn network_display_name(network: Network) -> &'static str {
     }
 }
 
-/// Format an `OP_RETURN` payload for human display: printable UTF-8 text when
-/// safe, otherwise lowercase `0x...` hex.
-pub fn format_op_return(bytes: &[u8]) -> String {
-    if bytes.is_empty() {
-        return "<empty>".to_string();
-    }
-    if let Ok(text) = core::str::from_utf8(bytes) {
-        if text
-            .chars()
-            .all(|c| !c.is_control() || c == '\n' || c == '\t')
-        {
-            return text.to_string();
-        }
-    }
-    format!("0x{}", hex::encode(bytes))
+/// Returns `true` iff every byte is safely renderable by the firmware's ASCII
+/// LVGL font without control-character, carriage-return, bidi-override, or
+/// zero-width-glyph spoofing.
+fn is_safe_ascii_display(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && bytes
+            .iter()
+            .all(|&b| (0x20..=0x7e).contains(&b) || b == b'\n' || b == b'\t')
 }
 
-/// Format a message payload for on-device display, returning `(display_text, is_utf8)`.
+/// One decoded `OP_RETURN` memo row for on-device display.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpReturnDisplay {
+    pub text: String,
+    pub is_text: bool,
+}
+
+/// Format an `OP_RETURN` payload for human display: printable ASCII text when
+/// safe (`is_text = true`), otherwise lowercase `0x...` hex (`is_text = false`).
+pub fn format_op_return(bytes: &[u8]) -> OpReturnDisplay {
+    if bytes.is_empty() {
+        return OpReturnDisplay {
+            text: "0x".to_string(),
+            is_text: false,
+        };
+    }
+    if is_safe_ascii_display(bytes) {
+        if let Ok(text) = core::str::from_utf8(bytes) {
+            return OpReturnDisplay {
+                text: text.to_string(),
+                is_text: true,
+            };
+        }
+    }
+    OpReturnDisplay {
+        text: format!("0x{}", hex::encode(bytes)),
+        is_text: false,
+    }
+}
+
+/// Format a message payload for on-device display, returning `(display_text, is_ascii_text)`.
 pub fn format_message_for_display(bytes: &[u8]) -> (String, bool) {
-    if let Ok(text) = core::str::from_utf8(bytes) {
-        if text
-            .chars()
-            .all(|c| !c.is_control() || c == '\n' || c == '\r' || c == '\t')
-        {
+    if bytes.is_empty() {
+        return ("0x".to_string(), false);
+    }
+    if is_safe_ascii_display(bytes) {
+        if let Ok(text) = core::str::from_utf8(bytes) {
             return (text.to_string(), true);
         }
     }
     (format!("0x{}", hex::encode(bytes)), false)
+}
+
+/// Decode a Decred 16-bit `SStx` commitment `fee_limits` field into a human-
+/// readable summary and a flag indicating whether any non-zero bits are set.
+///
+/// Decred consensus layout:
+/// - Low byte (`0x0040` enable flag, `0x003f` log2 exponent): max vote fee
+///   (`0 DCR` when unset, `2^exp` atoms for `exp < 63`, `100%` for `exp == 63`).
+/// - High byte (`0x4000` enable flag, `0x3f00 >> 8` log2 exponent): max
+///   revocation fee (same encoding).
+pub fn format_sstx_fee_limits(fee_limits: u16) -> (String, bool) {
+    if fee_limits == 0 {
+        return ("None (0 DCR)".to_string(), false);
+    }
+    let format_one = |enabled: bool, exp: u16| -> String {
+        if !enabled {
+            "0 DCR".to_string()
+        } else if exp < 63 {
+            format!("<= {}", format_amount(1i64 << exp))
+        } else {
+            "<= 100% (ALL)".to_string()
+        }
+    };
+    let vote_enabled = (fee_limits & SSTX_VOTE_FRACTION_FLAG) != 0;
+    let vote_exp = fee_limits & SSTX_VOTE_RETURN_FRACTION_MASK;
+    let rev_enabled = (fee_limits & SSTX_REV_FRACTION_FLAG) != 0;
+    let rev_exp = (fee_limits & SSTX_REV_RETURN_FRACTION_MASK) >> SSTX_REV_RETURN_FRACTION_SHIFT;
+    let vote_str = format_one(vote_enabled, vote_exp);
+    let rev_str = format_one(rev_enabled, rev_exp);
+    (
+        format!("Vote {vote_str}, Rev {rev_str} (0x{fee_limits:04x})"),
+        true,
+    )
 }
 
 /// Extract `(network, account_index)` from a Decred BIP44 account path.
@@ -165,14 +246,38 @@ fn check_account_matches(
     if account.network != req_network {
         return Err(DecredError::WrongWalletOrAccount);
     }
-    let ours = account.child_number & !HARDENED;
-    if req_account != ours {
+    if account.child_number != (req_account | HARDENED) {
         return Err(DecredError::WrongWalletOrAccount);
     }
     if let Some(fp) = req_fp {
         if account.fingerprint() != fp {
             return Err(DecredError::WrongWalletOrAccount);
         }
+    }
+    Ok(())
+}
+
+/// Enforce on-device MCU reviewability & memory bounds on a decoded `SignRequest`.
+fn check_tx_device_limits(req: &airgap::SignRequest) -> Result<()> {
+    if req.inputs.len() > MAX_DEVICE_INPUTS {
+        return Err(DecredError::InvalidRequest(format!(
+            "too many inputs for device review (max {MAX_DEVICE_INPUTS})"
+        )));
+    }
+    if req.outputs.len() > MAX_DEVICE_OUTPUTS {
+        return Err(DecredError::InvalidRequest(format!(
+            "too many outputs for device review (max {MAX_DEVICE_OUTPUTS})"
+        )));
+    }
+    Ok(())
+}
+
+/// Enforce on-device MCU reviewability bounds on a decoded `MessageSignRequest`.
+fn check_message_device_limits(req: &airgap::MessageSignRequest) -> Result<()> {
+    if req.message.len() > MAX_DEVICE_MESSAGE_BYTES {
+        return Err(DecredError::InvalidRequest(format!(
+            "message too large for device review (max {MAX_DEVICE_MESSAGE_BYTES} bytes)"
+        )));
     }
     Ok(())
 }
@@ -188,12 +293,17 @@ pub struct RequestTarget {
 /// Inspect a `dcr-sign-request` payload to determine its target network and account.
 pub fn inspect_sign_request_target(payload: &[u8]) -> Result<RequestTarget> {
     if payload.len() > MAX_DEVICE_PACKAGE_BYTES {
-        return Err(DecredError::InvalidRequest("package too large for device".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "package too large for device".to_string(),
+        ));
     }
     let req = airgap::decode_sign_request(payload)?;
+    check_tx_device_limits(&req)?;
     let network = req.resolved_network()?;
     if req.account >= HARDENED {
-        return Err(DecredError::InvalidRequest("hardened account number".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "hardened account number".to_string(),
+        ));
     }
     Ok(RequestTarget {
         network,
@@ -204,10 +314,18 @@ pub fn inspect_sign_request_target(payload: &[u8]) -> Result<RequestTarget> {
 /// Inspect a `dcr-sign-message` payload to determine its target network and account.
 pub fn inspect_message_request_target(payload: &[u8]) -> Result<RequestTarget> {
     if payload.len() > MAX_DEVICE_PACKAGE_BYTES {
-        return Err(DecredError::InvalidRequest("message request too large".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "message request too large".to_string(),
+        ));
     }
     let req = airgap::decode_message_sign_request(payload)?;
+    check_message_device_limits(&req)?;
     let network = req.resolved_network()?;
+    if req.account >= HARDENED {
+        return Err(DecredError::InvalidRequest(
+            "hardened account number".to_string(),
+        ));
+    }
     Ok(RequestTarget {
         network,
         account: req.account,
@@ -219,6 +337,15 @@ pub fn inspect_message_request_target(payload: &[u8]) -> Result<RequestTarget> {
 pub struct DisplayItem {
     pub address: String,
     pub value: String,
+}
+
+/// One `SStx` ticket reward commitment row with decoded vote/revocation fee limits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TicketCommitmentDisplay {
+    pub address: String,
+    pub value: String,
+    pub fee_limits: String,
+    pub has_nonzero_fee_limits: bool,
 }
 
 /// Pre-formatted, device-verified Decred transaction review data.
@@ -235,10 +362,11 @@ pub struct ParsedDcrTx {
     pub from: Vec<DisplayItem>,
     pub to: Vec<DisplayItem>,
     pub change: Vec<DisplayItem>,
-    pub op_returns: Vec<String>,
+    pub op_returns: Vec<OpReturnDisplay>,
     pub ticket_price: Option<String>,
     pub ticket_voting_address: Option<String>,
-    pub ticket_commitments: Vec<DisplayItem>,
+    pub ticket_commitments: Vec<TicketCommitmentDisplay>,
+    pub external_change_warning: Option<String>,
     pub lock_time: Option<String>,
     pub expiry: Option<String>,
     pub has_nonfinal_sequence: bool,
@@ -265,10 +393,13 @@ fn non_zero(v: u32) -> Option<String> {
 /// Pre-sign validation of a `dcr-sign-request` payload (no seed required).
 pub fn check_sign_request(payload: &[u8], account_dpub: &str) -> Result<()> {
     if payload.len() > MAX_DEVICE_PACKAGE_BYTES {
-        return Err(DecredError::InvalidRequest("package too large for device".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "package too large for device".to_string(),
+        ));
     }
     let secp = Secp256k1::new();
     let req = airgap::decode_sign_request(payload)?;
+    check_tx_device_limits(&req)?;
     let network = req.resolved_network()?;
     let account = account_from_dpub(account_dpub)?;
     check_account_matches(network, req.account, req.account_fp, &account)?;
@@ -279,26 +410,21 @@ pub fn check_sign_request(payload: &[u8], account_dpub: &str) -> Result<()> {
 /// Decode and trustlessly classify a `dcr-sign-request` payload for UI display.
 pub fn parse_sign_request(payload: &[u8], account_dpub: &str) -> Result<ParsedDcrTx> {
     if payload.len() > MAX_DEVICE_PACKAGE_BYTES {
-        return Err(DecredError::InvalidRequest("package too large for device".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "package too large for device".to_string(),
+        ));
     }
     let secp = Secp256k1::new();
     let req = airgap::decode_sign_request(payload)?;
-    req.validate()?;
+    check_tx_device_limits(&req)?;
     let network = req.resolved_network()?;
     let account = account_from_dpub(account_dpub)?;
     check_account_matches(network, req.account, req.account_fp, &account)?;
     let summary = req.review_owned(&secp, &account)?;
-
-    let mut from = Vec::with_capacity(req.inputs.len());
-    for input in &req.inputs {
-        let address = match account.pubkey_at(&secp, input.branch, input.index) {
-            Ok(pubkey) => Address::from_pubkey(&pubkey, network).encode(),
-            Err(_) => "<unknown input>".to_string(),
-        };
-        from.push(DisplayItem {
-            address,
-            value: format_amount(input.value_in),
-        });
+    if summary.op_returns.len() > MAX_DEVICE_OP_RETURNS {
+        return Err(DecredError::InvalidRequest(format!(
+            "too many OP_RETURN outputs for device review (max {MAX_DEVICE_OP_RETURNS})"
+        )));
     }
 
     let items = |v: Vec<(String, i64)>| -> Vec<DisplayItem> {
@@ -310,30 +436,61 @@ pub fn parse_sign_request(payload: &[u8], account_dpub: &str) -> Result<ParsedDc
             .collect()
     };
 
-    let (is_ticket_purchase, total_send_value, ticket_price, ticket_voting_address, ticket_commitments) =
-        match summary.ticket {
-            Some(ref t) => {
-                let commits = t
-                    .commitments
-                    .iter()
-                    .map(|c| DisplayItem {
+    let from = items(summary.inputs);
+
+    let (
+        is_ticket_purchase,
+        total_send_value,
+        ticket_price,
+        ticket_voting_address,
+        ticket_commitments,
+        external_change_warning,
+    ) = match summary.ticket {
+        Some(ref t) => {
+            let commits = t
+                .commitments
+                .iter()
+                .map(|c| {
+                    let (fee_limits, has_nonzero_fee_limits) =
+                        format_sstx_fee_limits(c.fee_limits);
+                    TicketCommitmentDisplay {
                         address: c.reward_address.clone(),
                         value: format_amount(c.committed_amount),
-                    })
-                    .collect();
-                (
-                    true,
-                    format_amount(t.ticket_price),
-                    Some(format_amount(t.ticket_price)),
-                    Some(t.voting_address.clone()),
-                    commits,
-                )
-            }
-            None => {
-                let send_total: i64 = summary.recipients.iter().map(|r| r.1).sum();
-                (false, format_amount(send_total), None, None, Vec::new())
-            }
-        };
+                        fee_limits,
+                        has_nonzero_fee_limits,
+                    }
+                })
+                .collect();
+            let external_change_total: i64 = summary
+                .recipients
+                .iter()
+                .fold(0i64, |acc, r| acc.saturating_add(r.1));
+            let headline = t.ticket_price.saturating_add(external_change_total);
+            let warning = if external_change_total > 0 {
+                Some(format!(
+                    "Unverified external stake change: {}",
+                    format_amount(external_change_total)
+                ))
+            } else {
+                None
+            };
+            (
+                true,
+                format_amount(headline),
+                Some(format_amount(t.ticket_price)),
+                Some(t.voting_address.clone()),
+                commits,
+                warning,
+            )
+        }
+        None => {
+            let send_total: i64 = summary
+                .recipients
+                .iter()
+                .fold(0i64, |acc, r| acc.saturating_add(r.1));
+            (false, format_amount(send_total), None, None, Vec::new(), None)
+        }
+    };
 
     let op_returns = summary
         .op_returns
@@ -357,6 +514,7 @@ pub fn parse_sign_request(payload: &[u8], account_dpub: &str) -> Result<ParsedDc
         ticket_price,
         ticket_voting_address,
         ticket_commitments,
+        external_change_warning,
         lock_time: non_zero(summary.lock_time),
         expiry: non_zero(summary.expiry),
         has_nonfinal_sequence: summary.has_nonfinal_sequence,
@@ -367,10 +525,13 @@ pub fn parse_sign_request(payload: &[u8], account_dpub: &str) -> Result<ParsedDc
 /// broadcast-ready full serialized transaction bytes.
 pub fn sign_sign_request(payload: &[u8], seed: &[u8]) -> Result<Vec<u8>> {
     if payload.len() > MAX_DEVICE_PACKAGE_BYTES {
-        return Err(DecredError::InvalidRequest("package too large for device".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "package too large for device".to_string(),
+        ));
     }
     let secp = Secp256k1::new();
     let req = airgap::decode_sign_request(payload)?;
+    check_tx_device_limits(&req)?;
     let network = req.resolved_network()?;
     let master = ExtPrivKey::master_from_seed(seed, network)
         .map_err(|_| DecredError::SigningError("invalid seed".to_string()))?;
@@ -380,10 +541,13 @@ pub fn sign_sign_request(payload: &[u8], seed: &[u8]) -> Result<Vec<u8>> {
 /// Pre-sign validation of a `dcr-sign-message` payload.
 pub fn check_message_request(payload: &[u8], account_dpub: &str) -> Result<()> {
     if payload.len() > MAX_DEVICE_PACKAGE_BYTES {
-        return Err(DecredError::InvalidRequest("message request too large".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "message request too large".to_string(),
+        ));
     }
     let secp = Secp256k1::new();
     let req = airgap::decode_message_sign_request(payload)?;
+    check_message_device_limits(&req)?;
     let network = req.resolved_network()?;
     let account = account_from_dpub(account_dpub)?;
     check_account_matches(network, req.account, req.account_fp, &account)?;
@@ -394,10 +558,13 @@ pub fn check_message_request(payload: &[u8], account_dpub: &str) -> Result<()> {
 /// Decode and prepare a `dcr-sign-message` payload for on-device review.
 pub fn parse_message_request(payload: &[u8], account_dpub: &str) -> Result<ParsedDcrMessage> {
     if payload.len() > MAX_DEVICE_PACKAGE_BYTES {
-        return Err(DecredError::InvalidRequest("message request too large".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "message request too large".to_string(),
+        ));
     }
     let secp = Secp256k1::new();
     let req = airgap::decode_message_sign_request(payload)?;
+    check_message_device_limits(&req)?;
     let network = req.resolved_network()?;
     let account = account_from_dpub(account_dpub)?;
     check_account_matches(network, req.account, req.account_fp, &account)?;
@@ -422,10 +589,13 @@ pub fn parse_message_request(payload: &[u8], account_dpub: &str) -> Result<Parse
 /// Decred compact recoverable ECDSA signature.
 pub fn sign_message_request(payload: &[u8], seed: &[u8]) -> Result<[u8; 65]> {
     if payload.len() > MAX_DEVICE_PACKAGE_BYTES {
-        return Err(DecredError::InvalidRequest("message request too large".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "message request too large".to_string(),
+        ));
     }
     let secp = Secp256k1::new();
     let req = airgap::decode_message_sign_request(payload)?;
+    check_message_device_limits(&req)?;
     let network = req.resolved_network()?;
     let master = ExtPrivKey::master_from_seed(seed, network)
         .map_err(|_| DecredError::SigningError("invalid seed".to_string()))?;
@@ -453,7 +623,9 @@ pub fn build_accounts_ur(
     device: Option<&str>,
 ) -> Result<DcrAccounts> {
     if account_dpubs.is_empty() {
-        return Err(DecredError::InvalidRequest("no accounts to export".to_string()));
+        return Err(DecredError::InvalidRequest(
+            "no accounts to export".to_string(),
+        ));
     }
     let mut accounts = Vec::with_capacity(account_dpubs.len());
     for raw in account_dpubs {
@@ -461,6 +633,11 @@ pub fn build_accounts_ur(
         if key.depth != ACCOUNT_DEPTH {
             return Err(DecredError::GenerateAddressError(
                 "expected an account-level extended public key".to_string(),
+            ));
+        }
+        if key.child_number < HARDENED {
+            return Err(DecredError::GenerateAddressError(
+                "expected a hardened account-level extended public key".to_string(),
             ));
         }
         let acct_idx = key.child_number & !HARDENED;

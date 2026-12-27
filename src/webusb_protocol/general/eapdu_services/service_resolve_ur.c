@@ -2,6 +2,9 @@
 
 #include "general_msg.h"
 #include "gui_chain.h"
+#ifndef BTC_ONLY
+#include "gui_dcr.h"
+#endif
 #include "gui_framework.h"
 #include "gui_home_widgets.h"
 #include "gui_key_derivation_request_widgets.h"
@@ -176,9 +179,9 @@ static void GotoFailPage(StatusEnum error_code, const char *error_message)
 
 static bool IsRequestAllowed(uint32_t requestID)
 {
-#ifdef CYPHERPUNK_VERSION
-    // Bonsai signs only QR requests. The review picks its QR or USB signer from the request ID
-    // and reads REQUEST_ID_IDLE as QR, so a USB request can't use it.
+#ifndef BTC_ONLY
+    // REQUEST_ID_IDLE (0xFFFF) is the sentinel for QR-initiated reviews, so a
+    // USB request must never collide with it.
     if (requestID == REQUEST_ID_IDLE) {
         const char *data = "Request ID 0xFFFF is reserved";
         BasicHandlerFunc(data, strlen(data), requestID, PRS_PARSING_DISALLOWED);
@@ -246,14 +249,35 @@ static bool HandleNormalCall(void)
 static void HandleCheckResult(PtrT_TransactionCheckResult checkResult, UrViewType_t urViewType)
 {
     if (checkResult == NULL) {
+#ifndef BTC_ONLY
+        if (urViewType.viewType == DcrTx) {
+            FreeDcrMemory();
+        } else if (urViewType.viewType == DcrMessage) {
+            FreeDcrMsgMemory();
+        }
+#endif
         GotoFailPage(PRS_PARSING_ERROR, "Transaction check failed");
     } else if (checkResult->error_code == 0) {
         PubValueMsg(UI_MSG_PREPARE_RECEIVE_UR_USB, urViewType.viewType);
     } else if (checkResult->error_code == MasterFingerprintMismatch ||
                checkResult->error_code == BitcoinNoMyInputs) {
+#ifndef BTC_ONLY
+        if (urViewType.viewType == DcrTx) {
+            FreeDcrMemory();
+        } else if (urViewType.viewType == DcrMessage) {
+            FreeDcrMsgMemory();
+        }
+#endif
         const char *data = _("usb_transport_mismatched_wallet_desc");
         GotoFailPage(PRS_PARSING_MISMATCHED_WALLET, data);
     } else {
+#ifndef BTC_ONLY
+        if (urViewType.viewType == DcrTx) {
+            FreeDcrMemory();
+        } else if (urViewType.viewType == DcrMessage) {
+            FreeDcrMsgMemory();
+        }
+#endif
         GotoFailPage(PRS_PARSING_ERROR, checkResult->error_message);
     }
 }

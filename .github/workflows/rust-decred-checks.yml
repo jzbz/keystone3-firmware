@@ -6,20 +6,44 @@ on:
       - 'rust/apps/decred/**'
       - 'rust/rust_c/src/decred/**'
       - 'rust/rust_c/src/common/**'
-      - 'src/ui/gui_chain/multi/gui_dcr.*'
+      - 'rust/Cargo.toml'
+      - 'rust/Cargo.lock'
+      - 'src/crypto/account_public_info.*'
+      - 'src/ui/gui_chain/**'
+      - 'src/ui/gui_wallet/**'
+      - 'src/ui/gui_widgets/**'
       - 'src/webusb_protocol/general/eapdu_services/service_trans_usb_pubkey.c'
+      - 'src/webusb_protocol/general/eapdu_services/service_resolve_ur.c'
+      - '.github/workflows/rust-decred-checks.yml'
+
+permissions:
+  contents: read
 
 jobs:
   decred-rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: nightly-2026-05-22
+          targets: thumbv7em-none-eabihf
+      - name: Install ARM embedded toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
       - name: Run app_decred tests
         working-directory: rust
-        run: cargo test -p app_decred
+        run: cargo test --locked -p app_decred
       - name: Run rust_c Decred tests (Multi-Coins)
         working-directory: rust
-        run: cargo test -p rust_c --no-default-features --features simulator-multi-coins decred
+        run: cargo test --locked -p rust_c --no-default-features --features simulator-multi-coins decred
       - name: Run rust_c Decred tests (Cypherpunk)
         working-directory: rust
-        run: cargo test -p rust_c --no-default-features --features simulator-cypherpunk decred
+        run: cargo test --locked -p rust_c --no-default-features --features simulator-cypherpunk decred
+      - name: Check ARM production-multi-coins build
+        working-directory: rust
+        run: cargo check --locked -p rust_c --target thumbv7em-none-eabihf --no-default-features --features production-multi-coins
+      - name: Check ARM production-cypherpunk build
+        working-directory: rust
+        run: cargo check --locked -p rust_c --target thumbv7em-none-eabihf --no-default-features --features production-cypherpunk
