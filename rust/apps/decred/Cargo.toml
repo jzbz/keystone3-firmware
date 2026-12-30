@@ -4,11 +4,11 @@ version = "0.2.0"
 edition = "2021"
 
 [dependencies]
-dcr-rs = { git = "https://github.com/jzbz/dcr-rs", rev = "b08af6cbfa4ccb9f7543f716f7ff89ac4777d17d", default-features = false, features = ["airgap", "digest-010"] }
+dcr-rs = { version = "0.7.0", default-features = false, features = ["airgap", "digest-010"] }
 hex = { workspace = true }
 minicbor = { workspace = true }
 thiserror = { workspace = true }
 ur-registry = { workspace = true }
 
 [dev-dependencies]
-dcr-rs = { git = "https://github.com/jzbz/dcr-rs", rev = "b08af6cbfa4ccb9f7543f716f7ff89ac4777d17d", default-features = false, features = ["std", "mnemonic", "airgap", "digest-010"] }
+dcr-rs = { version = "0.7.0", default-features = false, features = ["std", "mnemonic", "airgap", "digest-010"] }

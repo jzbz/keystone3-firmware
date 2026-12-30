@@ -465,14 +465,22 @@ pub fn parse_sign_request(payload: &[u8], account_dpub: &str) -> Result<ParsedDc
                 .recipients
                 .iter()
                 .fold(0i64, |acc, r| acc.saturating_add(r.1));
+            let has_unowned_reward = t.commitments.iter().any(|c| !c.reward_is_own);
             let headline = t.ticket_price.saturating_add(external_change_total);
-            let warning = if external_change_total > 0 {
-                Some(format!(
+            let mut warnings = Vec::new();
+            if has_unowned_reward {
+                warnings.push("Unverified external ticket reward address".to_string());
+            }
+            if external_change_total > 0 {
+                warnings.push(format!(
                     "Unverified external stake change: {}",
                     format_amount(external_change_total)
-                ))
-            } else {
+                ));
+            }
+            let warning = if warnings.is_empty() {
                 None
+            } else {
+                Some(warnings.join("; "))
             };
             (
                 true,

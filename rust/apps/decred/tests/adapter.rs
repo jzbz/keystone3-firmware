@@ -247,9 +247,9 @@ fn sstx_ticket_purchase_and_message_signing_end_to_end() {
                 )
                 .unwrap()
                 .to_vec(),
-                is_change: false,
-                branch: None,
-                index: None,
+                is_change: true,
+                branch: Some(BRANCH_EXTERNAL),
+                index: Some(1),
             },
             OutputMeta {
                 value: chg_val,
@@ -292,6 +292,32 @@ fn sstx_ticket_purchase_and_message_signing_end_to_end() {
     assert!(ext_parsed.external_change_warning.is_some());
     assert_eq!(ext_parsed.to.len(), 1);
     assert_eq!(ext_parsed.total_send_value, "79.999946 DCR");
+
+    // Unproven external ticket reward commitment must surface a clear warning
+    // via external_change_warning, while tampering with a claimed wallet reward
+    // path must be refused outright.
+    let mut ext_rew_req = req.clone();
+    ext_rew_req.outputs[1].is_change = false;
+    ext_rew_req.outputs[1].branch = None;
+    ext_rew_req.outputs[1].index = None;
+    let ext_rew_parsed =
+        parse_sign_request(&encode_sign_request(&ext_rew_req).unwrap(), &dpub).unwrap();
+    assert_eq!(
+        ext_rew_parsed.external_change_warning.as_deref(),
+        Some("Unverified external ticket reward address")
+    );
+    let mut spoofed_rew_req = req.clone();
+    spoofed_rew_req.outputs[1].pk_script = build_sstx_commitment_script(
+        AddressKind::P2pkh,
+        &[0x99; 20],
+        input_val - chg_val,
+        0x5858,
+    )
+    .unwrap()
+    .to_vec();
+    let spoofed_rew_payload = encode_sign_request(&spoofed_rew_req).unwrap();
+    assert!(parse_sign_request(&spoofed_rew_payload, &dpub).is_err());
+    assert!(sign_sign_request(&spoofed_rew_payload, &TEST_SEED).is_err());
 
     let signed = sign_sign_request(&payload, &TEST_SEED).unwrap();
     assert_eq!(MsgTx::parse_full(&signed).unwrap().tx_out.len(), 3);
